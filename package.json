@@ -1,0 +1,11 @@
+{
+  "name": "wedo2-thai-webapp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Thai Web App for controlling and programming LEGO WeDo 2.0 on iPad (Bluefy), Android (Chrome), and Desktop",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node scripts/serve.js"
+  }
+}

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>WeDo 2.0 ห้องเรียนหุ่นยนต์ — ควบคุมและเขียนโปรแกรม</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./assets/icon.svg" alt="WeDo 2.0" class="brand-icon" />
+        <div class="brand-text">
+          <h1>WeDo 2.0 ห้องเรียนหุ่นยนต์</h1>
+          <span class="brand-sub">ฝึกควบคุม &amp; เขียนโปรแกรมสำหรับเด็กประถม</span>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="โหมดการทำงาน">
+        <button id="tab-remote" class="mode-tab" role="tab" aria-selected="false" data-mode="remote" type="button">
+          <span class="tab-emoji">🎮</span>
+          <span>รีโมทบังคับ</span>
+        </button>
+        <button id="tab-coding" class="mode-tab active" role="tab" aria-selected="true" data-mode="coding" type="button">
+          <span class="tab-emoji">🧩</span>
+          <span>เขียนโปรแกรมบล็อก</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-mute" class="icon-btn" type="button" title="เปิด/ปิดเสียงลำโพง" aria-label="เปิดหรือปิดเสียงลำโพง">
+          🔊
+        </button>
+        <button id="btn-guide" class="secondary-btn" type="button">
+          <span>❓</span>
+          <span class="btn-label">วิธีเชื่อมต่อ</span>
+        </button>
+        <button id="btn-connect" class="connect-btn" type="button">
+          <span class="status-dot"></span>
+          <span id="btn-connect-text">เชื่อมต่อ Hub</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Browser Compatibility Banner (auto-shown when Web Bluetooth is missing) -->
+    <div id="ble-notice" class="ble-notice hidden" role="status">
+      <div class="ble-notice-content">
+        <span class="ble-notice-icon">💡</span>
+        <p>
+          <strong>เบราว์เซอร์นี้ไม่รองรับ Bluetooth โดยตรง</strong> — หากใช้ <strong>iPad</strong> ให้เปิดผ่านแอปฟรี <strong>Bluefy</strong>
+          หรือบน <strong>Android</strong> ให้เปิดผ่าน <strong>Google Chrome</strong>
+          <span class="ble-notice-highlight">ตอนนี้สามารถฝึกเล่นใน “โหมดจำลอง” ได้ทันที!</span>
+        </p>
+      </div>
+      <div class="ble-notice-actions">
+        <button id="btn-notice-guide" class="notice-link-btn" type="button">ดูวิธีเปิด</button>
+        <button id="btn-notice-close" class="notice-close-btn" type="button" aria-label="ปิดแถบแจ้งเตือน">✕</button>
+      </div>
+    </div>
+
+    <!-- Main Split Workspace -->
+    <main class="main-layout">
+      <!-- Left Primary Area -->
+      <section class="workspace-pane">
+        <!-- Mode 1: Remote Control View -->
+        <div id="view-remote" class="mode-view hidden" role="tabpanel" aria-labelledby="tab-remote">
+          <div class="remote-grid">
+            <!-- Motor Control Card -->
+            <div class="card motor-card">
+              <div class="card-header">
+                <h2>⚙️ ควบคุมมอเตอร์</h2>
+                <div class="remote-options">
+                  <div class="pill-group" id="remote-port-group" role="group" aria-label="เลือกพอร์ตมอเตอร์">
+                    <button type="button" class="pill-btn active" data-port="auto">อัตโนมัติ</button>
+                    <button type="button" class="pill-btn" data-port="1">พอร์ต 1</button>
+                    <button type="button" class="pill-btn" data-port="2">พอร์ต 2</button>
+                  </div>
+                  <button type="button" id="remote-hold-toggle" class="toggle-chip" aria-pressed="false">
+                    👆 แตะเพื่อหมุนค้าง
+                  </button>
+                </div>
+              </div>
+
+              <div class="motor-buttons">
+                <button type="button" id="btn-motor-ccw" class="big-motor-btn ccw">
+                  <span class="motor-arrow">⟲</span>
+                  <span>หมุนซ้าย</span>
+                </button>
+                <button type="button" id="btn-motor-stop" class="big-motor-btn stop">
+                  <span class="motor-arrow">⏹</span>
+                  <span>หยุด</span>
+                </button>
+                <button type="button" id="btn-motor-cw" class="big-motor-btn cw">
+                  <span class="motor-arrow">⟳</span>
+                  <span>หมุนขวา</span>
+                </button>
+              </div>
+
+              <div class="speed-selector">
+                <div class="speed-header">
+                  <span>🐢 ช้า</span>
+                  <strong>ความเร็วระดับ <span id="remote-speed-val">7</span> / 10</strong>
+                  <span>เร็ว 🚀</span>
+                </div>
+                <div id="remote-speed-pills" class="speed-pills" role="group" aria-label="เลือกระดับความเร็ว 1 ถึง 10"></div>
+              </div>
+            </div>
+
+            <!-- LED Color Card -->
+            <div class="card led-card">
+              <div class="card-header">
+                <h2>💡 เปลี่ยนสีไฟ LED</h2>
+                <span id="remote-led-label" class="badge">สีเขียว</span>
+              </div>
+              <div id="remote-led-grid" class="led-grid"></div>
+            </div>
+
+            <!-- Music & Sound Effects Card (plays on controlling device + Hub piezo) -->
+            <div class="card sound-card">
+              <div class="card-header">
+                <h2>🔊 เสียงเอฟเฟกต์ &amp; ดนตรี (ออกลำโพงเครื่อง)</h2>
+                <div class="voice-rec-controls">
+                  <button type="button" id="btn-remote-record" class="voice-rec-btn">🎤 อัดเสียง (3 วิ)</button>
+                  <button type="button" id="btn-remote-play-voice" class="voice-play-btn hidden">▶ เล่นเสียงที่อัด</button>
+                </div>
+              </div>
+              <div id="remote-fx-grid" class="fx-grid"></div>
+              <div id="remote-piano-grid" class="piano-grid"></div>
+            </div>
+
+            <!-- Giant Emergency Stop -->
+            <button type="button" id="btn-emergency-stop" class="emergency-stop-btn">
+              🛑 หยุดฉุกเฉิน (หยุดมอเตอร์และเสียงทั้งหมด)
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode 2: Block Coding View -->
+        <div id="view-coding" class="mode-view" role="tabpanel" aria-labelledby="tab-coding">
+          <!-- Coding Toolbar -->
+          <div class="coding-toolbar">
+            <div class="coding-run-group">
+              <button type="button" id="btn-run-program" class="run-btn">
+                <span>▶</span>
+                <span>เล่นโปรแกรม</span>
+              </button>
+              <button type="button" id="btn-stop-program" class="stop-btn" disabled>
+                <span>⏹</span>
+                <span>หยุด</span>
+              </button>
+            </div>
+            <div class="coding-util-group">
+              <button type="button" id="btn-wrap-forever" class="util-btn loop-wrap-btn">
+                <span>🔄</span>
+                <span>ครอบ Loop Forever</span>
+              </button>
+              <button type="button" id="btn-lessons" class="util-btn lesson-btn">
+                <span>📚</span>
+                <span>บทเรียนตัวอย่าง</span>
+              </button>
+              <button type="button" id="btn-clear-blocks" class="util-btn clear-btn">
+                <span>🗑</span>
+                <span>ล้างกระดาน</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Horizontal Block Canvas -->
+          <div class="canvas-card">
+            <div class="canvas-header">
+              <span class="canvas-title">🧩 กระดานต่อบล็อกคำสั่ง (ทำงานจากซ้าย → ขวา)</span>
+              <span id="block-count-badge" class="badge">0 บล็อก</span>
+            </div>
+
+            <div id="block-canvas-scroll" class="block-canvas-scroll">
+              <div id="block-chain" class="block-chain" aria-label="สายบล็อกคำสั่ง">
+                <!-- Start block + authentic WeDo 2.0 blocks & yellow Loop arch rendered by js/blocks.js -->
+              </div>
+            </div>
+
+            <!-- Live Thai Pseudocode / Execution Sequence Strip (Manual Page 8 style) -->
+            <div id="pseudocode-strip" class="pseudocode-strip" aria-label="ลำดับการทำงานของโปรแกรม"></div>
+
+            <!-- Selected Block Action Bar (touch-friendly reorder & delete) -->
+            <div id="block-action-bar" class="block-action-bar hidden">
+              <span id="selected-block-name" class="selected-block-name">เลือกบล็อกแล้ว</span>
+              <div class="selected-block-btns">
+                <button type="button" id="btn-move-left" class="action-pill">◀ เลื่อนซ้าย</button>
+                <button type="button" id="btn-move-right" class="action-pill">เลื่อนขวา ▶</button>
+                <button type="button" id="btn-duplicate-block" class="action-pill">📄 ทำซ้ำ</button>
+                <button type="button" id="btn-unwrap-loop" class="action-pill hidden">🔓 แยกกรอบลูปออก</button>
+                <button type="button" id="btn-delete-block" class="action-pill danger">✕ ลบ</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Block Palette -->
+          <div class="palette-card">
+            <div class="palette-header">
+              <div id="palette-categories" class="palette-categories" role="tablist" aria-label="หมวดหมู่บล็อก">
+                <button type="button" class="cat-pill active" data-cat="all">✨ ทั้งหมด</button>
+                <button type="button" class="cat-pill cat-flow" data-cat="flow">🟡 ควบคุม/วนซ้ำ</button>
+                <button type="button" class="cat-pill cat-motor" data-cat="motor">🟢 มอเตอร์/ไฟ</button>
+                <button type="button" class="cat-pill cat-sound" data-cat="sound">🔴 เสียง</button>
+                <button type="button" class="cat-pill cat-sensor" data-cat="sensor">🟠 เซนเซอร์</button>
+              </div>
+              <span class="palette-tip">แตะบล็อกเพื่อเพิ่มเข้ากระดาน</span>
+            </div>
+            <div id="palette-tray" class="palette-tray"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Side: Live Smarthub Status & Interactive Simulator Panel -->
+      <aside class="hub-panel" aria-label="แผงสถานะและตัวจำลอง Smarthub">
+        <div class="hub-panel-header">
+          <div class="hub-mode-badge" id="hub-mode-badge">
+            <span class="badge-dot"></span>
+            <span id="hub-mode-text">โหมดจำลอง (Simulator)</span>
+          </div>
+          <span id="hub-battery-badge" class="battery-badge">🔋 100%</span>
+        </div>
+
+        <!-- Visual LEGO WeDo 2.0 Smarthub + Spinning Motor Gear -->
+        <div class="hub-stage">
+          <div class="hub-visual-row">
+            <!-- SVG Smarthub -->
+            <div class="smarthub-box">
+              <svg viewBox="0 0 180 120" class="smarthub-svg" aria-label="ภาพจำลอง WeDo 2.0 Smarthub">
+                <!-- LEGO top studs -->
+                <rect x="26" y="8" width="24" height="10" rx="3" fill="#cbd5e1" />
+                <rect x="62" y="8" width="24" height="10" rx="3" fill="#cbd5e1" />
+                <rect x="98" y="8" width="24" height="10" rx="3" fill="#cbd5e1" />
+                <rect x="134" y="8" width="24" height="10" rx="3" fill="#cbd5e1" />
+                <!-- Main white hub body -->
+                <rect x="14" y="16" width="152" height="86" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="3" />
+                <!-- Lower cyan stripe -->
+                <rect x="14" y="82" width="152" height="20" rx="10" fill="#0ea5e9" />
+                <rect x="14" y="82" width="152" height="8" fill="#0ea5e9" />
+                <!-- Port labels -->
+                <text x="44" y="96" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">PORT 1</text>
+                <text x="136" y="96" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">PORT 2</text>
+                <!-- Glowing RGB LED -->
+                <circle id="svg-hub-led-glow" cx="50" cy="48" r="17" fill="#22c55e" opacity="0.28" />
+                <circle id="svg-hub-led" cx="50" cy="48" r="10" fill="#22c55e" stroke="#475569" stroke-width="2" />
+                <!-- Clickable Green Button -->
+                <g id="svg-hub-button" class="svg-clickable-btn" role="button" tabindex="0" aria-label="ปุ่มสีเขียวบน Smarthub">
+                  <rect x="78" y="34" width="44" height="30" rx="8" fill="#22c55e" stroke="#15803d" stroke-width="2.5" />
+                  <polygon points="96,42 108,49 96,56" fill="#ffffff" />
+                </g>
+                <!-- Speaker holes -->
+                <circle cx="142" cy="42" r="2.5" fill="#94a3b8" />
+                <circle cx="150" cy="42" r="2.5" fill="#94a3b8" />
+                <circle cx="142" cy="50" r="2.5" fill="#94a3b8" />
+                <circle cx="150" cy="50" r="2.5" fill="#94a3b8" />
+                <circle cx="142" cy="58" r="2.5" fill="#94a3b8" />
+                <circle cx="150" cy="58" r="2.5" fill="#94a3b8" />
+              </svg>
+              <div class="hub-name-line">
+                <span id="hub-name-text">ตัวจำลอง WeDo 2.0</span>
+                <span id="hub-led-name" class="mini-pill">ไฟ: เขียว</span>
+              </div>
+            </div>
+
+            <!-- Spinning Motor Gear -->
+            <div class="motor-stage">
+              <div class="gear-wrapper">
+                <svg id="motor-gear-svg" viewBox="0 0 100 100" class="gear-svg" aria-label="เฟืองมอเตอร์จำลอง">
+                  <g fill="#22c55e" stroke="#15803d" stroke-width="3">
+                    <rect x="42" y="4" width="16" height="18" rx="4" />
+                    <rect x="42" y="78" width="16" height="18" rx="4" />
+                    <rect x="4" y="42" width="18" height="16" rx="4" />
+                    <rect x="78" y="42" width="18" height="16" rx="4" />
+                    <rect x="42" y="4" width="16" height="18" rx="4" transform="rotate(45 50 50)" />
+                    <rect x="42" y="78" width="16" height="18" rx="4" transform="rotate(45 50 50)" />
+                    <rect x="4" y="42" width="18" height="16" rx="4" transform="rotate(45 50 50)" />
+                    <rect x="78" y="42" width="18" height="16" rx="4" transform="rotate(45 50 50)" />
+                    <circle cx="50" cy="50" r="32" />
+                  </g>
+                  <circle cx="50" cy="50" r="14" fill="#ffffff" stroke="#15803d" stroke-width="3" />
+                  <rect x="46" y="38" width="8" height="24" rx="2" fill="#334155" />
+                  <rect x="38" y="46" width="24" height="8" rx="2" fill="#334155" />
+                </svg>
+              </div>
+              <div id="motor-status-text" class="motor-status-text">มอเตอร์: หยุดนิ่ง</div>
+            </div>
+          </div>
+
+          <div class="port-chips">
+            <span id="port1-chip" class="port-chip">พอร์ต 1: ⚙️ มอเตอร์</span>
+            <span id="port2-chip" class="port-chip">พอร์ต 2: 📡 เซนเซอร์ระยะ</span>
+          </div>
+        </div>
+
+        <!-- Device Audio Output & Functional Sound Card -->
+        <div id="device-audio-card" class="sensor-card device-audio-card">
+          <div class="sensor-header">
+            <span class="audio-status-line">
+              <span id="device-audio-eq" class="audio-eq" aria-hidden="true">
+                <i></i><i></i><i></i>
+              </span>
+              <span id="device-audio-label">🔊 ลำโพงเครื่อง: พร้อมเล่นเสียง</span>
+            </span>
+          </div>
+          <div class="audio-toggles">
+            <button type="button" id="toggle-sfx" class="audio-chip active" aria-pressed="true">🎵 เสียงปุ่ม/บล็อก</button>
+            <button type="button" id="toggle-motor-hum" class="audio-chip active" aria-pressed="true">⚙️ เสียงมอเตอร์</button>
+          </div>
+        </div>
+
+        <!-- Distance Sensor Card -->
+        <div class="sensor-card">
+          <div class="sensor-header">
+            <span>📡 เซนเซอร์ตรวจจับระยะ</span>
+            <strong id="distance-value-text" class="sensor-readout">6 / 10</strong>
+          </div>
+          <div class="distance-bar-track">
+            <div id="distance-bar-fill" class="distance-bar-fill" style="width: 60%"></div>
+          </div>
+          <div id="sim-distance-control" class="sim-control">
+            <label for="sim-distance-slider">เลื่อนจำลองระยะวัตถุ (0 ใกล้มาก – 10 ไกล):</label>
+            <input id="sim-distance-slider" type="range" min="0" max="10" step="1" value="6" />
+          </div>
+        </div>
+
+        <!-- Tilt Sensor Card -->
+        <div class="sensor-card">
+          <div class="sensor-header">
+            <span>🧭 เซนเซอร์เอียง</span>
+            <strong id="tilt-value-text" class="sensor-readout">⏺ วางราบ</strong>
+          </div>
+          <div id="sim-tilt-control" class="sim-tilt-grid">
+            <button type="button" class="tilt-btn" data-tilt="up">⬆ เชิดขึ้น</button>
+            <button type="button" class="tilt-btn" data-tilt="shake">〰 เขย่า</button>
+            <button type="button" class="tilt-btn" data-tilt="left">⬅ ซ้าย</button>
+            <button type="button" class="tilt-btn active" data-tilt="flat">⏺ ราบ</button>
+            <button type="button" class="tilt-btn" data-tilt="right">➡ ขวา</button>
+            <button type="button" class="tilt-btn" data-tilt="down">⬇ ก้มลง</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Parameter Picker Modal -->
+  <div id="param-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="param-modal-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="param-modal-title">ปรับค่าบล็อกคำสั่ง</h3>
+        <button type="button" class="modal-close" data-close-modal="param-modal" aria-label="ปิด">✕</button>
+      </div>
+      <div id="param-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Starter Lessons Modal -->
+  <div id="lessons-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lessons-modal-title">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h3 id="lessons-modal-title">📚 เลือกบทเรียนตัวอย่าง</h3>
+        <button type="button" class="modal-close" data-close-modal="lessons-modal" aria-label="ปิด">✕</button>
+      </div>
+      <div id="lessons-modal-body" class="modal-body lessons-grid"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Clear Modal (replaces window.confirm for Bluefy compatibility) -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title">🗑 ล้างบล็อกทั้งหมด?</h3>
+        <button type="button" class="modal-close" data-close-modal="confirm-modal" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-desc">ต้องการลบบล็อกคำสั่งบนกระดานทั้งหมดเพื่อเริ่มเขียนใหม่ใช่ไหมครับ?</p>
+        <div class="confirm-actions">
+          <button type="button" class="secondary-btn" data-close-modal="confirm-modal">ยกเลิก</button>
+          <button type="button" id="btn-confirm-clear" class="danger-btn">ล้างกระดานเลย</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connection Guide Modal -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h3 id="guide-modal-title">❓ วิธีเชื่อมต่อ LEGO WeDo 2.0 Smarthub</h3>
+        <button type="button" class="modal-close" data-close-modal="guide-modal" aria-label="ปิด">✕</button>
+      </div>
+      <div class="modal-body guide-grid">
+        <div class="guide-card ipad">
+          <h4>📱 บน iPad / iPhone</h4>
+          <ol>
+            <li>ดาวน์โหลดแอปฟรี <strong>Bluefy – Web Bluetooth Browser</strong> จาก App Store</li>
+            <li>เปิดลิงก์เว็บแอปนี้ในแอป <strong>Bluefy</strong> (Safari ไม่รองรับ Bluetooth)</li>
+            <li>กดปุ่มสีเขียวบนตัว <strong>WeDo 2.0 Smarthub</strong> ให้ไฟสีขาวกะพริบ</li>
+            <li>แตะปุ่ม <strong>🔵 เชื่อมต่อ Hub</strong> มุมขวาบน แล้วเลือก <strong>LPF2 Smart Hub</strong></li>
+          </ol>
+        </div>
+        <div class="guide-card android">
+          <h4>🤖 บน Android (แท็บเล็ต / มือถือ)</h4>
+          <ol>
+            <li>เปิดลิงก์เว็บแอปนี้ด้วย <strong>Google Chrome</strong> ได้เลย (ไม่ต้องลงแอปเพิ่ม)</li>
+            <li>เปิด <strong>Bluetooth</strong> และ <strong>ตำแหน่งที่ตั้ง (Location)</strong> บนเครื่อง</li>
+            <li>กดปุ่มสีเขียวบนตัว <strong>WeDo 2.0 Smarthub</strong> ให้ไฟกะพริบ</li>
+            <li>แตะปุ่ม <strong>🔵 เชื่อมต่อ Hub</strong> แล้วเลือก <strong>LPF2 Smart Hub</strong></li>
+          </ol>
+        </div>
+        <div class="guide-card desktop">
+          <h4>💻 บนคอมพิวเตอร์ (Windows / Mac / Chromebook)</h4>
+          <ol>
+            <li>เปิดลิงก์เว็บแอปนี้ด้วย <strong>Google Chrome</strong> หรือ <strong>Microsoft Edge</strong></li>
+            <li>กดปุ่มสีเขียวบนตัว <strong>WeDo 2.0 Smarthub</strong> ให้ไฟกะพริบ</li>
+            <li>คลิกปุ่ม <strong>🔵 เชื่อมต่อ Hub</strong> แล้วเลือก <strong>LPF2 Smart Hub</strong></li>
+          </ol>
+        </div>
+        <div class="guide-tip-box">
+          <strong>💡 เคล็ดลับสำหรับคุณครู:</strong> หากยังไม่มีตัว Smarthub หรือมีหุ่นยนต์ไม่ครบทุกคน เด็กๆ สามารถฝึกเขียนโค้ดและกดปุ่มจำลองเซนเซอร์ใน <strong>โหมดจำลอง (Simulator)</strong> ด้านขวาได้ทันที!
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-page Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
