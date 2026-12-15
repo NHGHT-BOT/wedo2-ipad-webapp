@@ -296,6 +296,16 @@ export class HubController {
     return this.setMotor('stop', 0, targetPort);
   }
 
+  async setManualPortType(port, deviceType) {
+    if (port !== 1 && port !== 2) return;
+    this.state.ports[port] = deviceType || null;
+    this._emitState();
+
+    if (this.state.connected && typeof this.ble.setPortType === 'function') {
+      await this.ble.setPortType(port, deviceType || null);
+    }
+  }
+
   async setLed(colorIndex) {
     const idx = clamp(Math.round(colorIndex), 0, 10);
     this.state.ledColor = idx;

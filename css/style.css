@@ -1695,15 +1695,38 @@ button:disabled {
 .port-chip {
   flex: 1;
   min-width: 110px;
+  min-height: 36px;
   text-align: center;
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: 700;
   padding: 5px 6px;
   border-radius: 10px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #cbd5e1;
   color: #334155;
   white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s;
+}
+
+.port-chip.attached {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.port-chip:active {
+  transform: scale(0.97);
+}
+
+.port-hint-text {
+  font-size: 0.7rem;
+  color: #475569;
+  text-align: center;
+  line-height: 1.35;
+  background: #fefce8;
+  border: 1px solid #fde047;
+  border-radius: 8px;
+  padding: 4px 8px;
 }
 
 /* Sensor Cards */

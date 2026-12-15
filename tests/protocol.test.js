@@ -38,7 +38,7 @@ test('encodeMotorCommand builds expected 4-byte WeDo 2.0 packet', () => {
 test('encodeLedModeConfig and encodeLedCommand encode LED index packets', () => {
   assert.deepEqual(
     [...encodeLedModeConfig()],
-    [0x01, 0x02, 0x06, 0x17, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]
+    [0x01, 0x02, 0x06, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
   );
   assert.deepEqual([...encodeLedCommand(6)], [0x06, 0x04, 0x01, 6]);
   assert.deepEqual([...encodeLedCommand(99)], [0x06, 0x04, 0x01, 10]);
@@ -55,19 +55,20 @@ test('encodePiezoCommand encodes frequency and duration as 16-bit little-endian'
   assert.equal(WEDO_NOTES.length, 8);
 });
 
-test('encodeDistanceConfig and encodeTiltConfig encode 11-byte sensor setup commands', () => {
+test('encodeDistanceConfig and encodeTiltConfig encode 11-byte RAW sensor setup commands', () => {
   assert.deepEqual(
     [...encodeDistanceConfig(2)],
-    [0x01, 0x02, 0x02, DEVICE_DISTANCE, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]
+    [0x01, 0x02, 0x02, DEVICE_DISTANCE, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01]
   );
   assert.deepEqual(
     [...encodeTiltConfig(1)],
-    [0x01, 0x02, 0x01, DEVICE_TILT, 0x01, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]
+    [0x01, 0x02, 0x01, DEVICE_TILT, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01]
   );
 });
 
-test('decodeAttachedIO parses motor, distance, tilt attach and detach events', () => {
-  assert.deepEqual(decodeAttachedIO(new Uint8Array([1, 1, 0, DEVICE_MOTOR])), {
+test('decodeAttachedIO parses official 15-byte, clone LE, 3-byte, Powered Up, and detach events', () => {
+  // Official WeDo 2.0 15-byte format: byte[2]=0x00, byte[3]=typeId
+  assert.deepEqual(decodeAttachedIO(new Uint8Array([1, 1, 0, DEVICE_MOTOR, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])), {
     port: 1,
     attached: true,
     deviceType: 'motor',
@@ -79,12 +80,28 @@ test('decodeAttachedIO parses motor, distance, tilt attach and detach events', (
     deviceType: 'distance',
     rawType: DEVICE_DISTANCE,
   });
-  assert.deepEqual(decodeAttachedIO(new Uint8Array([2, 1, 0, DEVICE_TILT])), {
+  // Clone / LPF2 LE-UInt16 format: byte[2]=typeId, byte[3]=0x00
+  assert.deepEqual(decodeAttachedIO(new Uint8Array([2, 1, DEVICE_TILT, 0])), {
     port: 2,
     attached: true,
     deviceType: 'tilt',
     rawType: DEVICE_TILT,
   });
+  // Short 3-byte format
+  assert.deepEqual(decodeAttachedIO(new Uint8Array([1, 1, DEVICE_MOTOR])), {
+    port: 1,
+    attached: true,
+    deviceType: 'motor',
+    rawType: DEVICE_MOTOR,
+  });
+  // Powered Up Medium Linear Motor (0x26) + virtual attach event=2
+  assert.deepEqual(decodeAttachedIO(new Uint8Array([1, 2, 0, 0x26])), {
+    port: 1,
+    attached: true,
+    deviceType: 'motor',
+    rawType: 0x26,
+  });
+  // Detach
   assert.deepEqual(decodeAttachedIO(new Uint8Array([1, 0])), {
     port: 1,
     attached: false,

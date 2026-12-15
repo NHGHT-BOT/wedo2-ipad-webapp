@@ -1,6 +1,7 @@
 /**
  * Web Bluetooth driver for LEGO Education WeDo 2.0 Smart Hub.
  * Compatible with iPad (Bluefy), Android (Chrome), and Desktop (Chrome/Edge).
+ * All GATT reads, notification subscriptions, and writes are strictly serialized through WriteQueue.
  */
 import {
   BATTERY_LEVEL_CHAR,
@@ -25,7 +26,7 @@ import {
 } from './protocol.js';
 
 export class WeDoBLEHub {
-  constructor() {
+  constructor({ queueDelayMs = 45, connectSettleMs = 80 } = {}) {
     this.device = null;
     this.server = null;
     this.inputCmdChar = null;
@@ -35,7 +36,8 @@ export class WeDoBLEHub {
     this.buttonChar = null;
     this.batteryChar = null;
 
-    this.queue = new WriteQueue(25);
+    this.queue = new WriteQueue(queueDelayMs);
+    this.connectSettleMs = connectSettleMs;
     this.listeners = new Map();
     this.connected = false;
     this.hubName = 'WeDo 2.0 Hub';
@@ -73,10 +75,21 @@ export class WeDoBLEHub {
     }
   }
 
+  async _enqueueGatt(fn) {
+    return this.queue.enqueue(async () => {
+      if (!this.connected) return null;
+      return fn();
+    });
+  }
+
+  async _readChar(char) {
+    if (!char || !this.connected) return null;
+    return this._enqueueGatt(() => char.readValue());
+  }
+
   async _writeChar(char, bytes) {
     if (!char || !this.connected) return;
-    return this.queue.enqueue(async () => {
-      if (!this.connected) return;
+    return this._enqueueGatt(async () => {
       if (typeof char.writeValue === 'function') {
         await char.writeValue(bytes);
       } else if (typeof char.writeValueWithResponse === 'function') {
@@ -87,6 +100,40 @@ export class WeDoBLEHub {
         throw new Error('Characteristic does not support writing');
       }
     });
+  }
+
+  /**
+   * Subscribe to a GATT notification characteristic safely for BOTH Chrome and Bluefy (iOS).
+   * Attaches the listener before startNotifications() (for Chrome immediate bursts) AND
+   * re-registers after startNotifications() resolves (required by Bluefy's WebBLE wrapper).
+   */
+  async _subscribeChar(char, handler, { readInitial = false } = {}) {
+    if (!char || !this.connected) return;
+    await this._enqueueGatt(async () => {
+      char.addEventListener('characteristicvaluechanged', handler);
+      await char.startNotifications();
+      // Bluefy iOS quirk: re-bind listener AFTER startNotifications() resolves
+      if (typeof char.removeEventListener === 'function') {
+        char.removeEventListener('characteristicvaluechanged', handler);
+      }
+      char.addEventListener('characteristicvaluechanged', handler);
+    });
+
+    // Outside the queue task (no recursive queue deadlock!): check cached/initial value
+    if (readInitial && this.connected) {
+      if (char.value && char.value.byteLength >= 2) {
+        handler({ target: char });
+      } else if (char.properties?.read && typeof char.readValue === 'function') {
+        try {
+          const val = await this._readChar(char);
+          if (val && val.byteLength >= 2) {
+            handler({ target: { value: val } });
+          }
+        } catch {
+          // Many hubs mark 0x1527 notify-only; ignore read errors
+        }
+      }
+    }
   }
 
   async connect() {
@@ -112,6 +159,10 @@ export class WeDoBLEHub {
     const server = await device.gatt.connect();
     this.server = server;
 
+    if (this.connectSettleMs > 0) {
+      await new Promise((r) => setTimeout(r, this.connectSettleMs));
+    }
+
     const hubService = await server.getPrimaryService(WEDO_HUB_SERVICE);
     const ioService = await server.getPrimaryService(WEDO_IO_SERVICE);
 
@@ -123,59 +174,61 @@ export class WeDoBLEHub {
 
     this.connected = true;
 
-    // Optional: read Hub Name
+    // 1. Optional Hub Name & Battery reads (strictly serialized via queue)
     try {
       const nameChar = await hubService.getCharacteristic(WEDO_NAME_CHAR);
-      const val = await nameChar.readValue();
-      const decoded = new TextDecoder().decode(val).replace(/\0/g, '').trim();
-      if (decoded) this.hubName = decoded;
+      const val = await this._readChar(nameChar);
+      if (val) {
+        const decoded = new TextDecoder().decode(val).replace(/\0/g, '').trim();
+        if (decoded) this.hubName = decoded;
+      }
     } catch {
       // Optional on some Bluefy versions
     }
 
-    // Subscribe to notifications
     try {
-      this.attachedIoChar.addEventListener('characteristicvaluechanged', this._onAttachedIO);
-      await this.attachedIoChar.startNotifications();
-    } catch (err) {
-      console.warn('[WeDoBLEHub] Could not subscribe to Attached I/O:', err);
+      const batteryService = await server.getPrimaryService(BATTERY_SERVICE);
+      this.batteryChar = await batteryService.getCharacteristic(BATTERY_LEVEL_CHAR);
+      const battVal = await this._readChar(this.batteryChar);
+      if (battVal && battVal.byteLength >= 1) {
+        this.battery = battVal.getUint8(0);
+      }
+      await this._subscribeChar(this.batteryChar, this._onBattery).catch(() => {});
+    } catch {
+      // Battery service may be hidden on Bluefy
     }
 
+    // 2. Subscribe to Sensor Values (0x1560) and Button (0x1526) FIRST so 0x1560 is ready before sensor setup
     try {
-      this.sensorValChar.addEventListener('characteristicvaluechanged', this._onSensorValue);
-      await this.sensorValChar.startNotifications();
+      await this._subscribeChar(this.sensorValChar, this._onSensorValue);
     } catch (err) {
       console.warn('[WeDoBLEHub] Could not subscribe to Sensor Values:', err);
     }
 
     try {
-      this.buttonChar.addEventListener('characteristicvaluechanged', this._onButton);
-      await this.buttonChar.startNotifications();
+      await this._subscribeChar(this.buttonChar, this._onButton);
     } catch (err) {
       console.warn('[WeDoBLEHub] Could not subscribe to Button:', err);
     }
 
-    // Optional: read Battery Level
-    try {
-      const batteryService = await server.getPrimaryService(BATTERY_SERVICE);
-      this.batteryChar = await batteryService.getCharacteristic(BATTERY_LEVEL_CHAR);
-      const battVal = await this.batteryChar.readValue();
-      this.battery = battVal.getUint8(0);
-      this.batteryChar.addEventListener('characteristicvaluechanged', this._onBattery);
-      await this.batteryChar.startNotifications().catch(() => {});
-    } catch {
-      // Battery service may be hidden on Bluefy
-    }
-
-    // Configure LED index mode and light up green to confirm connection
+    // 3. Configure LED color index mode and light up green to confirm connection
     await this._writeChar(this.inputCmdChar, encodeLedModeConfig()).catch(() => {});
     await this.setLed(6).catch(() => {});
 
+    // 4. Emit 'connected' BEFORE subscribing to Attached I/O (matches node-poweredup order)
+    //    so incoming 0x1527 port events update live connected state and never get overwritten!
     this._emit('connected', {
       hubName: this.hubName,
       battery: this.battery,
       ports: { ...this.ports },
     });
+
+    // 5. Subscribe to Attached I/O (0x1527) LAST so initial port bursts trigger zero GATT collisions
+    try {
+      await this._subscribeChar(this.attachedIoChar, this._onAttachedIO, { readInitial: true });
+    } catch (err) {
+      console.warn('[WeDoBLEHub] Could not subscribe to Attached I/O:', err);
+    }
 
     return { hubName: this.hubName, battery: this.battery };
   }
@@ -212,7 +265,9 @@ export class WeDoBLEHub {
   }
 
   _handleAttachedIO(event) {
-    const info = decodeAttachedIO(event.target.value);
+    const val = event?.target?.value;
+    if (!val) return;
+    const info = decodeAttachedIO(val);
     if (info.port !== 1 && info.port !== 2) return;
 
     if (!info.attached) {
@@ -224,7 +279,7 @@ export class WeDoBLEHub {
     this.ports[info.port] = info.deviceType;
     this._emit('ports', { ...this.ports });
 
-    // Automatically configure attached sensors into standard SI reporting mode
+    // Automatically configure attached sensors into RAW reporting mode via queue
     if (info.deviceType === 'distance') {
       this._writeChar(this.inputCmdChar, encodeDistanceConfig(info.port)).catch(() => {});
     } else if (info.deviceType === 'tilt') {
@@ -232,8 +287,27 @@ export class WeDoBLEHub {
     }
   }
 
+  /**
+   * Manually assign or override a port's attached device type (helpful for 3rd-party/clone
+   * hubs or iOS Bluefy sessions that don't replay initial 0x1527 events for pre-plugged wires).
+   */
+  async setPortType(port, deviceType) {
+    if (port !== 1 && port !== 2) return;
+    this.ports[port] = deviceType || null;
+    this._emit('ports', { ...this.ports });
+
+    if (!this.connected) return;
+    if (deviceType === 'distance') {
+      await this._writeChar(this.inputCmdChar, encodeDistanceConfig(port)).catch(() => {});
+    } else if (deviceType === 'tilt') {
+      await this._writeChar(this.inputCmdChar, encodeTiltConfig(port)).catch(() => {});
+    }
+  }
+
   _handleSensorValue(event) {
-    const parsed = decodeSensorValue(event.target.value, this.ports);
+    const val = event?.target?.value;
+    if (!val) return;
+    const parsed = decodeSensorValue(val, this.ports);
     if (!parsed) return;
     if (parsed.kind === 'distance') {
       this._emit('distance', parsed.value);
@@ -243,14 +317,14 @@ export class WeDoBLEHub {
   }
 
   _handleButton(event) {
-    const dv = event.target.value;
+    const dv = event?.target?.value;
     if (dv && dv.byteLength >= 1) {
       this._emit('button', dv.getUint8(0) === 1);
     }
   }
 
   _handleBattery(event) {
-    const dv = event.target.value;
+    const dv = event?.target?.value;
     if (dv && dv.byteLength >= 1) {
       this.battery = dv.getUint8(0);
       this._emit('battery', this.battery);
@@ -268,8 +342,6 @@ export class WeDoBLEHub {
     const detectedMotors = [1, 2].filter((p) => this.ports[p] === 'motor');
     if (detectedMotors.length > 0) return detectedMotors;
 
-    // Fallback when Bluefy connects without sending initial Attached I/O packets:
-    // avoid sending motor commands to a port known to hold a sensor.
     const safePorts = [1, 2].filter((p) => this.ports[p] !== 'distance' && this.ports[p] !== 'tilt');
     return safePorts.length > 0 ? safePorts : [1];
   }

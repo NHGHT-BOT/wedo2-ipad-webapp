@@ -22,6 +22,11 @@ export const DEVICE_RGB_LED = 0x17;
 export const DEVICE_TILT = 0x22;
 export const DEVICE_DISTANCE = 0x23;
 
+const MOTOR_TYPE_IDS = new Set([0x01, 0x02, 0x08, 0x26, 0x27]);
+const TILT_TYPE_IDS = new Set([0x22, 0x28]);
+const DISTANCE_TYPE_IDS = new Set([0x23, 0x25]);
+const KNOWN_IO_TYPE_IDS = new Set([...MOTOR_TYPE_IDS, ...TILT_TYPE_IDS, ...DISTANCE_TYPE_IDS]);
+
 export const WEDO_COLORS = [
   { index: 0, name: 'ปิดไฟ', hex: '#334155', textColor: '#ffffff' },
   { index: 1, name: 'ชมพู', hex: '#ec4899', textColor: '#ffffff' },
@@ -123,7 +128,7 @@ export function encodeMotorCommand(port, direction, speed) {
 }
 
 export function encodeLedModeConfig() {
-  return new Uint8Array([0x01, 0x02, 0x06, DEVICE_RGB_LED, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]);
+  return new Uint8Array([0x01, 0x02, 0x06, DEVICE_RGB_LED, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
 }
 
 export function encodeLedCommand(colorIndex) {
@@ -147,12 +152,12 @@ export function encodePiezoCommand(freqHz, durationMs) {
 
 export function encodeDistanceConfig(port) {
   const p = clamp(Math.round(port), 1, 2);
-  return new Uint8Array([0x01, 0x02, p, DEVICE_DISTANCE, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]);
+  return new Uint8Array([0x01, 0x02, p, DEVICE_DISTANCE, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01]);
 }
 
 export function encodeTiltConfig(port) {
   const p = clamp(Math.round(port), 1, 2);
-  return new Uint8Array([0x01, 0x02, p, DEVICE_TILT, 0x01, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01]);
+  return new Uint8Array([0x01, 0x02, p, DEVICE_TILT, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01]);
 }
 
 function toDataView(data) {
@@ -169,9 +174,8 @@ function toDataView(data) {
 
 /**
  * Decode Attached I/O notification (0x1527).
- * byte[0]: port (1 or 2)
- * byte[1]: event (0 = detached, 1 = attached)
- * byte[3]: device type ID (0x01/0x02 motor, 0x22 tilt, 0x23 distance)
+ * Supports both official WeDo 2.0 format ([port, event, 0x00, typeId, ...])
+ * and LPF2 little-endian / clone format ([port, event, typeId, 0x00, ...] or 3-byte [port, event, typeId]).
  */
 export function decodeAttachedIO(data) {
   const dv = toDataView(data);
@@ -180,17 +184,30 @@ export function decodeAttachedIO(data) {
   }
   const port = dv.getUint8(0);
   const event = dv.getUint8(1);
-  const attached = event === 1;
+  const attached = event !== 0;
   if (!attached) {
     return { port, attached: false, deviceType: null, rawType: null };
   }
-  const rawType = dv.byteLength >= 4 ? dv.getUint8(3) : null;
+
+  const b2 = dv.byteLength >= 3 ? dv.getUint8(2) : 0;
+  const b3 = dv.byteLength >= 4 ? dv.getUint8(3) : 0;
+  let rawType = null;
+  if (KNOWN_IO_TYPE_IDS.has(b3)) {
+    rawType = b3;
+  } else if (KNOWN_IO_TYPE_IDS.has(b2)) {
+    rawType = b2;
+  } else if (b3 !== 0) {
+    rawType = b3;
+  } else if (b2 !== 0) {
+    rawType = b2;
+  }
+
   let deviceType = 'unknown';
-  if (rawType === DEVICE_MOTOR || rawType === DEVICE_MOTOR_ALT) {
+  if (MOTOR_TYPE_IDS.has(rawType)) {
     deviceType = 'motor';
-  } else if (rawType === DEVICE_DISTANCE) {
+  } else if (DISTANCE_TYPE_IDS.has(rawType)) {
     deviceType = 'distance';
-  } else if (rawType === DEVICE_TILT) {
+  } else if (TILT_TYPE_IDS.has(rawType)) {
     deviceType = 'tilt';
   }
   return { port, attached: true, deviceType, rawType };

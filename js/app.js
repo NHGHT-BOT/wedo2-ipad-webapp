@@ -39,6 +39,7 @@ const els = {
   motorStatusText: document.getElementById('motor-status-text'),
   port1Chip: document.getElementById('port1-chip'),
   port2Chip: document.getElementById('port2-chip'),
+  portHintText: document.getElementById('port-hint-text'),
 
   distanceValueText: document.getElementById('distance-value-text'),
   distanceBarFill: document.getElementById('distance-bar-fill'),
@@ -244,8 +245,24 @@ function formatPortLabel(portNum, type) {
   if (type === 'motor') return `พอร์ต ${portNum}: ⚙️ มอเตอร์`;
   if (type === 'distance') return `พอร์ต ${portNum}: 📡 เซนเซอร์ระยะ`;
   if (type === 'tilt') return `พอร์ต ${portNum}: 🧭 เซนเซอร์เอียง`;
+  if (type === 'unknown') return `พอร์ต ${portNum}: 🔌 อุปกรณ์เชื่อมต่อ`;
   return `พอร์ต ${portNum}: ว่าง`;
 }
+
+// Allow tapping Port 1 / Port 2 chips to cycle device type manually (and send BLE sensor config!)
+const PORT_CYCLE = [null, 'motor', 'distance', 'tilt'];
+function bindPortChipToggle(el, portNum) {
+  el?.addEventListener('click', async () => {
+    const cur = hub.getState().ports[portNum];
+    const idx = PORT_CYCLE.indexOf(cur);
+    const next = PORT_CYCLE[(idx + 1) % PORT_CYCLE.length];
+    await hub.setManualPortType(portNum, next);
+    hub.playUiAction('snap');
+    showToast(`ตั้งค่า ${formatPortLabel(portNum, next)}`);
+  });
+}
+bindPortChipToggle(els.port1Chip, 1);
+bindPortChipToggle(els.port2Chip, 2);
 
 function renderHubPanel(state) {
   // Connection button & mode badge
@@ -308,6 +325,11 @@ function renderHubPanel(state) {
   // Ports
   els.port1Chip.textContent = formatPortLabel(1, state.ports[1]);
   els.port2Chip.textContent = formatPortLabel(2, state.ports[2]);
+  els.port1Chip.classList.toggle('attached', Boolean(state.ports[1]));
+  els.port2Chip.classList.toggle('attached', Boolean(state.ports[2]));
+  if (els.portHintText) {
+    els.portHintText.classList.toggle('hidden', !state.connected);
+  }
 
   // Distance Sensor
   els.distanceValueText.textContent = `${state.distance} / 10`;
