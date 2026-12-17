@@ -25,6 +25,11 @@ export const DISTANCE_MODES = [
   { id: 'any', label: 'ระยะเปลี่ยนแปลง', short: 'เปลี่ยนระยะ' },
 ];
 
+export const SOUND_SENSOR_MODES = [
+  { id: 'change', label: 'เสียงเปลี่ยนแปลง (Sound Sensor Change)', short: 'เสียงเปลี่ยน' },
+  { id: 'louder', label: 'เสียงดังเกินระดับที่กำหนด', short: 'ดัง ≥' },
+];
+
 export const BLOCK_DEFS = [
   // Flow (Yellow)
   {
@@ -174,6 +179,28 @@ export const BLOCK_DEFS = [
     describeStep: (p) => {
       const st = TILT_STATES[p.direction] || TILT_STATES.shake;
       return `รอเซนเซอร์เอียง (${st.label})`;
+    },
+  },
+  {
+    type: 'wait_sound',
+    category: 'sensor',
+    colorClass: 'wedo-yellow',
+    title: 'รอเสียงเปลี่ยน',
+    plugKind: 'sensor_sound',
+    defaultParams: { mode: 'change', threshold: 5 },
+    formatPlug: (p) => {
+      const mode = p.mode || 'change';
+      if (mode === 'louder') {
+        return { sensorKind: 'sound', mode, text: `ดัง ≥ ${p.threshold ?? 5}` };
+      }
+      return { sensorKind: 'sound', mode: 'change', text: 'เสียงเปลี่ยน' };
+    },
+    describeStep: (p) => {
+      const mode = p.mode || 'change';
+      if (mode === 'louder') {
+        return `รอเสียงดังเกินระดับ ${p.threshold ?? 5}`;
+      }
+      return 'รอเสียงเปลี่ยนแปลง (Sound Sensor Change)';
     },
   },
 ];
@@ -339,6 +366,8 @@ export class BlockWorkspace {
         badgeHtml = `<span class="pal-mini-plug orange">ระยะ</span>`;
       } else if (def.plugKind === 'sensor_tilt') {
         badgeHtml = `<span class="pal-mini-plug orange">เอียง</span>`;
+      } else if (def.plugKind === 'sensor_sound') {
+        badgeHtml = `<span class="pal-mini-plug blue">เสียง</span>`;
       }
 
       btn.innerHTML = `
@@ -883,8 +912,9 @@ export class BlockWorkspace {
           plugBtn.textContent = plugInfo.text;
         }
       } else {
-        // Orange LEGO Sensor Input plug (Manual Pages 4, 7, 8, 17, 18)
-        plugBtn.className = 'wedo-plug wedo-plug-sensor';
+        // Orange LEGO Sensor Input plug (distance/tilt) or Sky-Blue Sound Sensor plug
+        const isSoundPlug = def.plugKind === 'sensor_sound';
+        plugBtn.className = `wedo-plug ${isSoundPlug ? 'wedo-plug-sound' : 'wedo-plug-sensor'}`;
         plugBtn.innerHTML = `
           ${getSensorPlugSvg(plugInfo.sensorKind, plugInfo.mode)}
           <span class="sensor-plug-label">${plugInfo.text}</span>
@@ -1176,6 +1206,39 @@ export class BlockWorkspace {
         grid.appendChild(opt);
       }
       this.els.paramBody.appendChild(grid);
+    } else if (block.type === 'wait_sound') {
+      const t1 = document.createElement('p');
+      t1.className = 'picker-section-title';
+      t1.textContent = 'โหมดเซนเซอร์เสียงจากไมโครโฟนเครื่อง (Sound Sensor Change):';
+      this.els.paramBody.appendChild(t1);
+
+      const modeGrid = document.createElement('div');
+      modeGrid.className = 'picker-grid';
+      const changeOpt = document.createElement('button');
+      changeOpt.type = 'button';
+      changeOpt.className = `picker-option${(block.params.mode || 'change') === 'change' ? ' active' : ''}`;
+      changeOpt.textContent = '🎤 เสียงเปลี่ยนแปลง (ปรบมือ/พูด)';
+      changeOpt.addEventListener('click', () => updateAndClose({ mode: 'change' }));
+      modeGrid.appendChild(changeOpt);
+      this.els.paramBody.appendChild(modeGrid);
+
+      const t2 = document.createElement('p');
+      t2.className = 'picker-section-title';
+      t2.textContent = 'หรือรอจนกว่าเสียงดังเกินระดับ (1–10):';
+      this.els.paramBody.appendChild(t2);
+
+      const lvlGrid = document.createElement('div');
+      lvlGrid.className = 'picker-grid';
+      for (let lv = 2; lv <= 9; lv++) {
+        const isActive = block.params.mode === 'louder' && (block.params.threshold ?? 5) === lv;
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = `picker-option${isActive ? ' active' : ''}`;
+        opt.textContent = `ดัง ≥ ${lv}`;
+        opt.addEventListener('click', () => updateAndClose({ mode: 'louder', threshold: lv }));
+        lvlGrid.appendChild(opt);
+      }
+      this.els.paramBody.appendChild(lvlGrid);
     }
 
     this.openModal('param-modal');

@@ -106,6 +106,7 @@ export function getBlockSvg(type) {
     case 'wait_time':
     case 'wait_distance':
     case 'wait_tilt':
+    case 'wait_sound':
       return `<svg viewBox="0 0 64 64" class="wedo-svg" aria-hidden="true">
         <!-- Classic WeDo Hourglass (Manual Page 9 #4) -->
         <rect x="16" y="8" width="32" height="6" rx="2.5" fill="#475569" stroke="#1e293b" stroke-width="1.6"/>
@@ -150,6 +151,22 @@ export function getBlockSvg(type) {
  * White LEGO Sensor brick SVGs for the hanging Orange Sensor Input plugs (Manual Pages 17-18).
  */
 export function getSensorPlugSvg(kind, modeOrDir) {
+  if (kind === 'sound') {
+    // Authentic WeDo 2.0 Sound Sensor Change icon: angled silver microphone + 3 sound waves
+    return `<svg viewBox="0 0 56 28" class="sensor-plug-svg" aria-hidden="true">
+      <!-- Angled microphone handle & grille -->
+      <g transform="rotate(-38 20 15)">
+        <rect x="6" y="12.5" width="17" height="5" rx="2.2" fill="#e2e8f0" stroke="#0c4a6e" stroke-width="1.5"/>
+        <circle cx="25" cy="15" r="5.2" fill="#f8fafc" stroke="#0c4a6e" stroke-width="1.6"/>
+        <line x1="23.5" y1="10.2" x2="23.5" y2="19.8" stroke="#64748b" stroke-width="1.2"/>
+      </g>
+      <!-- 3 curved sound waves -->
+      <path d="M35 10.5 Q38.5 14 35 17.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M40 7.5 Q45 14 40 20.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M45 4.5 Q51.5 14 45 23.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`;
+  }
+
   if (kind === 'distance') {
     const arrow =
       modeOrDir === 'further'

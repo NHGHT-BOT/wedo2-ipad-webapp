@@ -385,6 +385,24 @@
             <button type="button" class="tilt-btn" data-tilt="down">⬇ ก้มลง</button>
           </div>
         </div>
+
+        <!-- Sound Sensor Card (Device Microphone / Simulator) -->
+        <div class="sensor-card">
+          <div class="sensor-header">
+            <span>🎤 เซนเซอร์เสียง (ไมค์เครื่อง)</span>
+            <strong id="sound-level-text" class="sensor-readout">0 / 10</strong>
+          </div>
+          <div class="distance-bar-track">
+            <div id="sound-level-fill" class="distance-bar-fill sound-bar-fill" style="width: 0%"></div>
+          </div>
+          <div class="audio-toggles" style="margin-top: 8px">
+            <button type="button" id="btn-mic-toggle" class="audio-chip" aria-pressed="false">🎤 เปิดไมค์ตรวจจับเสียง</button>
+          </div>
+          <div id="sim-sound-control" class="sim-control">
+            <label for="sim-sound-slider">เลื่อนจำลองระดับเสียง (0 เงียบ – 10 ดังมาก):</label>
+            <input id="sim-sound-slider" type="range" min="0" max="10" step="1" value="0" />
+          </div>
+        </div>
       </aside>
     </main>
   </div>

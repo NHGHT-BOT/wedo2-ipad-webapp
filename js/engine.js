@@ -318,6 +318,35 @@ export class ProgramEngine {
         await this._waitForCondition(() => this.hub.getState().tilt === target, signal);
         break;
       }
+      case 'wait_sound': {
+        const mode = p.mode || 'change';
+        let autoStartedMic = false;
+        if (!this.hub.getState().micActive && typeof this.hub.startMicSensor === 'function') {
+          try {
+            await this.hub.startMicSensor();
+            autoStartedMic = true;
+          } catch {
+            // Mic unavailable or denied — still works via Sound Sensor slider / setSimulatedSoundLevel
+          }
+        }
+        try {
+          if (mode === 'louder') {
+            const threshold = clamp(Number(p.threshold ?? 5), 1, 10);
+            await this._waitForCondition(() => (this.hub.getState().soundLevel ?? 0) >= threshold, signal);
+          } else {
+            const initial = this.hub.getState().soundLevel ?? 0;
+            await this._waitForCondition(() => {
+              const cur = this.hub.getState().soundLevel ?? 0;
+              return Math.abs(cur - initial) >= 2;
+            }, signal);
+          }
+        } finally {
+          if (autoStartedMic && typeof this.hub.stopMicSensor === 'function') {
+            this.hub.stopMicSensor();
+          }
+        }
+        break;
+      }
       default:
         await this._sleep(this.stepDelayMs, signal);
     }

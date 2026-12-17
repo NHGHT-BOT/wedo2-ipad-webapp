@@ -171,6 +171,43 @@ test('ProgramEngine wait_tilt supports shake mode from manual page 8', async () 
   assert.equal(hub.getState().ledColor, 1);
 });
 
+test('ProgramEngine wait_sound supports Sound Sensor Change and louder threshold modes', async () => {
+  const hub = new HubController();
+  hub.setSimulatedSoundLevel(2);
+  const engine = new ProgramEngine(hub, { stepDelayMs: 5, loopYieldMs: 5 });
+
+  // Sound Sensor Change mode (waits for sound level delta >= 2)
+  const changePromise = engine.run([
+    { id: 'ws1', type: 'wait_sound', params: { mode: 'change' } },
+    { id: 'l1', type: 'led', params: { color: 5 } },
+  ]);
+
+  await new Promise((r) => setTimeout(r, 35));
+  hub.setSimulatedSoundLevel(3); // delta = 1 should NOT trigger
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(hub.getState().ledColor, 6);
+
+  hub.setSimulatedSoundLevel(5); // delta = 3 -> triggers!
+  await changePromise;
+  assert.equal(hub.getState().ledColor, 5);
+
+  // Louder threshold mode
+  hub.setSimulatedSoundLevel(2);
+  const louderPromise = engine.run([
+    { id: 'ws2', type: 'wait_sound', params: { mode: 'louder', threshold: 7 } },
+    { id: 'l2', type: 'led', params: { color: 9 } },
+  ]);
+
+  await new Promise((r) => setTimeout(r, 35));
+  hub.setSimulatedSoundLevel(6); // below threshold 7
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(hub.getState().ledColor, 5);
+
+  hub.setSimulatedSoundLevel(7); // meets threshold -> triggers!
+  await louderPromise;
+  assert.equal(hub.getState().ledColor, 9);
+});
+
 test('ProgramEngine executes functional sound effect blocks on the controlling device', async () => {
   const hub = new HubController();
   const engine = new ProgramEngine(hub, { stepDelayMs: 5, loopYieldMs: 5 });

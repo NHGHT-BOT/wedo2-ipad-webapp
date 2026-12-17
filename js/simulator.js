@@ -67,6 +67,14 @@ export class WeDoSimulatorHub {
   async recordCustomVoice(maxDurationMs = 3000) {
     return this.sound.recordCustomVoice(maxDurationMs);
   }
+
+  async startSoundMonitor(onLevel) {
+    return this.sound.startSoundMonitor(onLevel);
+  }
+
+  stopSoundMonitor() {
+    this.sound.stopSoundMonitor();
+  }
 }
 
 export class HubController {
@@ -96,6 +104,8 @@ export class HubController {
       },
       distance: 6,
       tilt: 'flat',
+      soundLevel: 0,
+      micActive: false,
       buttonPressed: false,
       muted: false,
       sfxEnabled: true,
@@ -454,6 +464,36 @@ export class HubController {
     this.state.tilt = direction;
     this._emitState();
     this._emit('sensor', { kind: 'tilt', value: this.state.tilt });
+  }
+
+  setSimulatedSoundLevel(val) {
+    this.state.soundLevel = clamp(Math.round(val), 0, 10);
+    this._emitState();
+    this._emit('sensor', { kind: 'sound', value: this.state.soundLevel });
+  }
+
+  async startMicSensor() {
+    if (this.state.micActive) return true;
+    if (typeof this.simulator.startSoundMonitor !== 'function') {
+      throw new Error('ไม่รองรับเซนเซอร์เสียง');
+    }
+    await this.simulator.startSoundMonitor((level) => {
+      this.state.soundLevel = clamp(Math.round(level), 0, 10);
+      this._emitState();
+      this._emit('sensor', { kind: 'sound', value: this.state.soundLevel });
+    });
+    this.state.micActive = true;
+    this._emitState();
+    return true;
+  }
+
+  stopMicSensor() {
+    this.simulator.stopSoundMonitor?.();
+    if (this.state.micActive) {
+      this.state.micActive = false;
+      this.state.soundLevel = 0;
+      this._emitState();
+    }
   }
 
   pressSimulatedButton() {

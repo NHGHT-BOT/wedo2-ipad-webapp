@@ -2181,3 +2181,9 @@ button:disabled {
 .debug-log-panel summary { cursor: pointer; padding: 6px 0; }
 .debug-log-actions { display: flex; gap: 8px; margin: 6px 0; }
 .debug-log-output { max-height: 200px; overflow: auto; background: #111; color: #9fe; padding: 8px; border-radius: 8px; font: 12px/1.4 monospace; white-space: pre-wrap; word-break: break-all; margin: 0; }
+
+/* Sound Sensor Change sky-blue LEGO input plug */
+.wedo-plug-sound { background: linear-gradient(180deg, #38bdf8, #0284c7); border: 2px solid #0369a1; color: #ffffff; padding: 3px 6px 4px; gap: 2px; min-width: 68px; border-radius: 10px; box-shadow: 0 3px 0 #075985; }
+.wedo-plug-sound::before { background: #38bdf8; border-color: #0369a1; }
+.pal-mini-plug.blue { background: #0ea5e9; color: #ffffff; border: 1px solid #0369a1; }
+.sound-bar-fill { background: linear-gradient(90deg, #38bdf8, #0284c7); }

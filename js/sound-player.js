@@ -547,4 +547,74 @@ export class DeviceSoundPlayer {
       }, maxDurationMs);
     });
   }
+
+  /**
+   * Monitor live microphone sound level (0..10) for the WeDo 2.0 Sound Sensor Change block.
+   */
+  async startSoundMonitor(onLevel) {
+    if (this._soundMonitorTimer) return true;
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      throw new Error('เบราว์เซอร์นี้ไม่รองรับไมโครโฟน');
+    }
+
+    const ctx = this._ensureContext();
+    if (!ctx) {
+      throw new Error('เบราว์เซอร์นี้ไม่รองรับ Web Audio API');
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.4;
+    source.connect(analyser);
+
+    const data = new Uint8Array(analyser.fftSize);
+    this._soundMonitorStream = stream;
+    this._soundMonitorSource = source;
+    this._soundMonitorAnalyser = analyser;
+
+    let lastReported = -1;
+    this._soundMonitorTimer = setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      let sumSq = 0;
+      for (let i = 0; i < data.length; i++) {
+        const norm = (data[i] - 128) / 128;
+        sumSq += norm * norm;
+      }
+      const rms = Math.sqrt(sumSq / data.length);
+      // Scale RMS so quiet room ~0-1, speech ~3-6, clap/loud ~8-10
+      const level = Math.min(10, Math.max(0, Math.round(rms * 35)));
+      if (level !== lastReported) {
+        lastReported = level;
+        onLevel?.(level);
+      }
+    }, 60);
+
+    return true;
+  }
+
+  stopSoundMonitor() {
+    if (this._soundMonitorTimer) {
+      clearInterval(this._soundMonitorTimer);
+      this._soundMonitorTimer = null;
+    }
+    if (this._soundMonitorSource) {
+      try {
+        this._soundMonitorSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this._soundMonitorSource = null;
+    }
+    this._soundMonitorAnalyser = null;
+    if (this._soundMonitorStream) {
+      this._soundMonitorStream.getTracks().forEach((t) => t.stop());
+      this._soundMonitorStream = null;
+    }
+  }
 }

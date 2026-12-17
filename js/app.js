@@ -55,6 +55,11 @@ const els = {
 
   tiltValueText: document.getElementById('tilt-value-text'),
   simTiltControl: document.getElementById('sim-tilt-control'),
+  soundLevelText: document.getElementById('sound-level-text'),
+  soundLevelFill: document.getElementById('sound-level-fill'),
+  btnMicToggle: document.getElementById('btn-mic-toggle'),
+  simSoundControl: document.getElementById('sim-sound-control'),
+  simSoundSlider: document.getElementById('sim-sound-slider'),
   toast: document.getElementById('toast'),
 };
 
@@ -321,6 +326,24 @@ els.simTiltControl.querySelectorAll('.tilt-btn').forEach((btn) => {
   });
 });
 
+// Sound Sensor (Microphone or Manual Slider)
+els.simSoundSlider?.addEventListener('input', (e) => {
+  hub.setSimulatedSoundLevel(Number(e.target.value));
+});
+els.btnMicToggle?.addEventListener('click', async () => {
+  if (hub.getState().micActive) {
+    hub.stopMicSensor();
+    showToast('🎤 ปิดไมโครโฟนตรวจจับเสียงแล้ว');
+  } else {
+    try {
+      await hub.startMicSensor();
+      showToast('🎤 เปิดไมโครโฟนตรวจจับเสียงแล้ว ลองปรบมือหรือพูดได้เลย!');
+    } catch (err) {
+      showToast(`⚠️ ${err?.message || 'ไม่สามารถเปิดไมโครโฟนได้ ใช้สไลเดอร์จำลองแทนได้'}`);
+    }
+  }
+});
+
 // Green Hub Button (starts/stops program in coding mode!)
 const triggerHubButton = () => {
   hub.pressSimulatedButton();
@@ -465,6 +488,18 @@ function renderHubPanel(state) {
   els.simTiltControl.querySelectorAll('.tilt-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tilt === state.tilt);
   });
+
+  // Sound Sensor (Device Microphone / Simulator)
+  const sndLevel = state.soundLevel ?? 0;
+  if (els.soundLevelText) els.soundLevelText.textContent = `${sndLevel} / 10`;
+  if (els.soundLevelFill) els.soundLevelFill.style.width = `${sndLevel * 10}%`;
+  if (els.simSoundSlider && !state.micActive) els.simSoundSlider.value = String(sndLevel);
+  if (els.simSoundControl) els.simSoundControl.classList.toggle('hidden', Boolean(state.micActive));
+  if (els.btnMicToggle) {
+    els.btnMicToggle.classList.toggle('active', Boolean(state.micActive));
+    els.btnMicToggle.setAttribute('aria-pressed', String(Boolean(state.micActive)));
+    els.btnMicToggle.textContent = state.micActive ? '🔴 กำลังฟังเสียง (แตะปิด)' : '🎤 เปิดไมค์ตรวจจับเสียง';
+  }
 
   // Sync remote mode active highlights
   remote.syncState(state);
