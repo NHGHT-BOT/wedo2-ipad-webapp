@@ -261,20 +261,28 @@ test('WeDoBLEHub serializes GATT setup, handles Bluefy post-startNotifications l
       )
     );
 
-    // Test stopMotor sends active brake (0x7f) followed by double 0x00 stop and cancels stale queued motor starts
+    // Test stopMotor sends a single clean 0x00 stop packet (no 0x7f brake burst) and cancels stale queued motor starts
     writes.length = 0;
     const staleStart = hub.setMotor('cw', 10, 1);
     const stopPromise = hub.stopMotor('auto');
     await Promise.all([staleStart, stopPromise]);
 
     const outputWrites = writes.filter((w) => w.uuid === WEDO_OUTPUT_COMMAND_CHAR);
-    const brakeIdx = outputWrites.findIndex((w) => w.bytes[0] === 1 && w.bytes[3] === 0x7f);
-    const zeroCount = outputWrites.filter((w) => w.bytes[0] === 1 && w.bytes[3] === 0x00).length;
-    assert.ok(brakeIdx >= 0, 'Expected active brake 0x7f packet on port 1');
-    assert.ok(zeroCount >= 2, `Expected at least 2 stop 0x00 packets on port 1, got ${zeroCount}`);
+    const port1Writes = outputWrites.filter((w) => w.bytes[0] === 1);
+    assert.equal(port1Writes.filter((w) => w.bytes[3] === 0x7f).length, 0, 'Should not send 0x7f brake burst');
+    assert.ok(port1Writes.some((w) => w.bytes[3] === 0x00), 'Expected clean 0x00 stop packet on port 1');
     // Last packet for port 1 must be 0x00 (never restarted by staleStart)
-    const lastPort1 = outputWrites.filter((w) => w.bytes[0] === 1).at(-1);
-    assert.equal(lastPort1.bytes[3], 0x00);
+    assert.equal(port1Writes.at(-1).bytes[3], 0x00);
+
+    // Test stopAll stops BOTH ports unconditionally (even port 2 marked as tilt) and stops piezo
+    writes.length = 0;
+    await hub.stopAll();
+    const stopAllWrites = writes.filter((w) => w.uuid === WEDO_OUTPUT_COMMAND_CHAR).map((w) => w.bytes);
+    assert.deepEqual(stopAllWrites, [
+      [1, 1, 1, 0],
+      [2, 1, 1, 0],
+      [5, 2, 4, 0, 0, 0, 0],
+    ]);
   } finally {
     if (origNav) {
       Object.defineProperty(globalThis, 'navigator', origNav);
@@ -282,4 +290,42 @@ test('WeDoBLEHub serializes GATT setup, handles Bluefy post-startNotifications l
       delete globalThis.navigator;
     }
   }
+});
+
+test('WeDoBLEHub defaults motor to port 1 when hub reports no ports, prefers write-without-response, and logs TX', async () => {
+  const sent = [];
+  const ble = new WeDoBLEHub({ queueDelayMs: 0, connectSettleMs: 0 });
+  ble.connected = true;
+  ble.outputCmdChar = {
+    properties: { write: true, writeWithoutResponse: true },
+    async writeValueWithoutResponse(b) { sent.push(['noresp', [...b]]); },
+    async writeValueWithResponse(b) { sent.push(['resp', [...b]]); },
+  };
+  const logs = [];
+  ble.on('log', (e) => logs.push(e));
+
+  assert.deepEqual(ble._resolveMotorPorts('auto'), [1]);
+  ble.ports = { 1: 'distance', 2: null };
+  assert.deepEqual(ble._resolveMotorPorts('auto'), [2]);
+  ble.ports = { 1: null, 2: null };
+
+  await ble.setMotor('ccw', 10, 'auto');
+  assert.deepEqual(sent, [['noresp', [1, 1, 1, 100]]]);
+  assert.ok(logs.some((e) => e.kind === 'TX' && e.message.startsWith('01 01 01 64')));
+});
+
+test('WeDoBLEHub falls back to write-with-response and logs ERR when a write method fails', async () => {
+  const ble = new WeDoBLEHub({ queueDelayMs: 0, connectSettleMs: 0 });
+  ble.connected = true;
+  const sent = [];
+  ble.outputCmdChar = {
+    properties: { write: true, writeWithoutResponse: true },
+    async writeValueWithoutResponse() { throw new Error('boom'); },
+    async writeValueWithResponse(b) { sent.push([...b]); },
+  };
+  const logs = [];
+  ble.on('log', (e) => logs.push(e));
+  await ble.setMotor('cw', 1, 1);
+  assert.equal(sent.length, 1);
+  assert.ok(logs.some((e) => e.kind === 'ERR' && e.message.includes('boom')));
 });

@@ -90,6 +90,10 @@ export class HubController {
         1: 'motor',
         2: 'distance',
       },
+      portSources: {
+        1: 'sim',
+        2: 'sim',
+      },
       distance: 6,
       tilt: 'flat',
       buttonPressed: false,
@@ -112,7 +116,11 @@ export class HubController {
       this.state.mode = 'ble';
       this.state.hubName = hubName || 'WeDo 2.0 Smart Hub';
       this.state.battery = battery;
-      this.state.ports = { 1: ports?.[1] || null, 2: ports?.[2] || null };
+      this.state.ports = { 1: ports?.[1] || 'motor', 2: ports?.[2] || null };
+      this.state.portSources = {
+        1: ports?.[1] ? 'ble' : 'default',
+        2: ports?.[2] ? 'ble' : 'none',
+      };
       this.state.ledColor = 6;
       this.simulator.playUiAction?.('connect');
       this._emitState();
@@ -124,6 +132,7 @@ export class HubController {
       this.state.hubName = 'ตัวจำลอง WeDo 2.0';
       this.state.battery = 100;
       this.state.ports = { 1: 'motor', 2: 'distance' };
+      this.state.portSources = { 1: 'sim', 2: 'sim' };
       this.state.motors = {
         1: { direction: 'stop', speed: 0 },
         2: { direction: 'stop', speed: 0 },
@@ -134,7 +143,16 @@ export class HubController {
     });
 
     this.ble.on('ports', (ports) => {
-      this.state.ports = { 1: ports[1] || null, 2: ports[2] || null };
+      for (const p of [1, 2]) {
+        if (ports[p]) {
+          this.state.ports[p] = ports[p];
+          this.state.portSources[p] = 'ble';
+        } else if (this.state.portSources[p] === 'ble') {
+          // Only clear a port if it was previously detected via BLE (detach event)
+          this.state.ports[p] = null;
+          this.state.portSources[p] = 'none';
+        }
+      }
       this._emitState();
     });
 
@@ -150,6 +168,10 @@ export class HubController {
         this._emitState();
         this._emit('sensor', { kind: 'tilt', value: this.state.tilt });
       }
+    });
+
+    this.ble.on('log', (entry) => {
+      this._emit('log', entry);
     });
 
     this.ble.on('battery', (pct) => {
@@ -210,7 +232,24 @@ export class HubController {
         2: { ...this.state.motors[2] },
       },
       ports: { ...this.state.ports },
+      portSources: { ...this.state.portSources },
     };
+  }
+
+  setMotorMinPower(value) {
+    this.ble.setMotorMinPower(value);
+  }
+
+  setWriteMode(mode) {
+    this.ble.setWriteMode(mode);
+  }
+
+  async sendRaw(bytes) {
+    return this.ble.sendRaw(bytes);
+  }
+
+  getLogs() {
+    return [...(this.ble.logs || [])];
   }
 
   isBleSupported() {
@@ -330,6 +369,7 @@ export class HubController {
   async setManualPortType(port, deviceType) {
     if (port !== 1 && port !== 2) return;
     this.state.ports[port] = deviceType || null;
+    this.state.portSources[port] = deviceType ? 'manual' : 'none';
     this._emitState();
 
     if (this.state.connected && typeof this.ble.setPortType === 'function') {

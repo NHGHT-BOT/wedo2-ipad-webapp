@@ -109,6 +109,15 @@ const engine = new ProgramEngine(hub, {
 const remote = new RemoteController({
   hub,
   onNotify: showToast,
+  onStopProgram: async () => {
+    if (engine.isRunning()) {
+      await engine.stop();
+    }
+  },
+  onEmergencyStop: async () => {
+    await engine.stop();
+    await hub.stopAll();
+  },
 });
 
 blocksWorkspace = new BlockWorkspace({
@@ -117,6 +126,84 @@ blocksWorkspace = new BlockWorkspace({
   onNotify: showToast,
   openModal,
   closeModal,
+});
+
+// Diagnostic BLE log panel
+const logEls = {
+  output: document.getElementById('debug-log-output'),
+  copy: document.getElementById('btn-log-copy'),
+  clear: document.getElementById('btn-log-clear'),
+};
+let logLines = [];
+
+function formatLogEntry(entry) {
+  const t = new Date(entry.at).toISOString().slice(11, 23);
+  return `${t} ${entry.kind.padEnd(4)} ${entry.message}`;
+}
+
+function renderLog() {
+  if (!logEls.output) return;
+  logEls.output.textContent = logLines.length ? logLines.join('\n') : 'ยังไม่มีข้อมูล – เชื่อมต่อฮับแล้วลองกดปุ่มมอเตอร์';
+  logEls.output.scrollTop = logEls.output.scrollHeight;
+}
+
+hub.on('log', (entry) => {
+  logLines.push(formatLogEntry(entry));
+  if (logLines.length > 300) logLines.shift();
+  renderLog();
+});
+logEls.clear?.addEventListener('click', () => {
+  logLines = [];
+  renderLog();
+});
+logEls.copy?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(logLines.join('\n'));
+    showToast('📋 คัดลอกบันทึกแล้ว');
+  } catch {
+    showToast('⚠️ คัดลอกไม่ได้ กดค้างที่ข้อความเพื่อเลือกคัดลอกเอง');
+  }
+});
+
+function sendRawHex(text) {
+  const bytes = text
+    .trim()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((h) => parseInt(h, 16));
+  if (bytes.length < 2 || bytes.some((b) => Number.isNaN(b) || b < 0 || b > 255)) {
+    showToast('⚠️ รูปแบบ hex ไม่ถูกต้อง เช่น 01 01 01 4d');
+    return;
+  }
+  if (!hub.isConnected()) {
+    showToast('⚠️ ต้องเชื่อมต่อฮับจริงก่อน');
+    return;
+  }
+  hub.sendRaw(bytes);
+}
+document.querySelectorAll('#debug-raw-presets [data-raw]').forEach((btn) => {
+  btn.addEventListener('click', () => sendRawHex(btn.dataset.raw));
+});
+const minPowerInput = document.getElementById('debug-min-power');
+const minPowerVal = document.getElementById('debug-min-power-val');
+if (minPowerInput) {
+  const saved = Number(localStorage.getItem('wedo2_motor_min_power'));
+  if (saved >= 30 && saved <= 100) {
+    minPowerInput.value = String(saved);
+    hub.setMotorMinPower(saved);
+  }
+  minPowerVal.textContent = minPowerInput.value;
+  minPowerInput.addEventListener('input', () => {
+    minPowerVal.textContent = minPowerInput.value;
+    hub.setMotorMinPower(Number(minPowerInput.value));
+    localStorage.setItem('wedo2_motor_min_power', minPowerInput.value);
+  });
+}
+document.getElementById('debug-write-mode')?.addEventListener('change', (e) => {
+  hub.setWriteMode(e.target.value);
+});
+document.getElementById('btn-raw-send')?.addEventListener('click', () => {
+  sendRawHex(document.getElementById('debug-raw-input').value);
 });
 
 // Mode Switching
@@ -263,12 +350,18 @@ hub.on('disconnected', () => {
   showToast('⚠️ Smarthub หลุดการเชื่อมต่อ กลับสู่โหมดจำลอง');
 });
 
-function formatPortLabel(portNum, type) {
-  if (type === 'motor') return `พอร์ต ${portNum}: ⚙️ มอเตอร์`;
-  if (type === 'distance') return `พอร์ต ${portNum}: 📡 เซนเซอร์ระยะ`;
-  if (type === 'tilt') return `พอร์ต ${portNum}: 🧭 เซนเซอร์เอียง`;
-  if (type === 'unknown') return `พอร์ต ${portNum}: 🔌 อุปกรณ์เชื่อมต่อ`;
-  return `พอร์ต ${portNum}: ว่าง`;
+function formatPortLabel(portNum, type, source = 'sim') {
+  if (!type) return `พอร์ต ${portNum}: ว่าง`;
+  let base = `พอร์ต ${portNum}: 🔌 อุปกรณ์เชื่อมต่อ`;
+  if (type === 'motor') base = `พอร์ต ${portNum}: ⚙️ มอเตอร์`;
+  else if (type === 'distance') base = `พอร์ต ${portNum}: 📡 เซนเซอร์ระยะ`;
+  else if (type === 'tilt') base = `พอร์ต ${portNum}: 🧭 เซนเซอร์เอียง`;
+
+  if (source === 'sim') return `${base} (จำลอง)`;
+  if (source === 'ble') return `${base} (ตรวจพบ)`;
+  if (source === 'default') return `${base} (ค่าเริ่มต้น)`;
+  if (source === 'manual') return `${base} (ตั้งเอง)`;
+  return base;
 }
 
 // Allow tapping Port 1 / Port 2 chips to cycle device type manually (and send BLE sensor config!)
@@ -280,7 +373,7 @@ function bindPortChipToggle(el, portNum) {
     const next = PORT_CYCLE[(idx + 1) % PORT_CYCLE.length];
     await hub.setManualPortType(portNum, next);
     hub.playUiAction('snap');
-    showToast(`ตั้งค่า ${formatPortLabel(portNum, next)}`);
+    showToast(`ตั้งค่า ${formatPortLabel(portNum, next, next ? 'manual' : 'none')}`);
   });
 }
 bindPortChipToggle(els.port1Chip, 1);
@@ -351,8 +444,8 @@ function renderHubPanel(state) {
   }
 
   // Ports
-  els.port1Chip.textContent = formatPortLabel(1, state.ports[1]);
-  els.port2Chip.textContent = formatPortLabel(2, state.ports[2]);
+  els.port1Chip.textContent = formatPortLabel(1, state.ports[1], state.portSources?.[1]);
+  els.port2Chip.textContent = formatPortLabel(2, state.ports[2], state.portSources?.[2]);
   els.port1Chip.classList.toggle('attached', Boolean(state.ports[1]));
   els.port2Chip.classList.toggle('attached', Boolean(state.ports[2]));
   if (els.portHintText) {

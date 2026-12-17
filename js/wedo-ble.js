@@ -26,8 +26,18 @@ import {
   encodeTiltConfig,
 } from './protocol.js';
 
+const MAX_LOG_ENTRIES = 300;
+
+function toHex(data) {
+  if (!data) return '';
+  const bytes = ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : Uint8Array.from(data);
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+}
+
 export class WeDoBLEHub {
-  constructor({ queueDelayMs = 45, connectSettleMs = 80 } = {}) {
+  constructor({ queueDelayMs = 15, connectSettleMs = 80 } = {}) {
     this.device = null;
     this.server = null;
     this.inputCmdChar = null;
@@ -45,8 +55,11 @@ export class WeDoBLEHub {
     this.battery = null;
     this.ports = { 1: null, 2: null };
     this.motorInverted = false;
+    this.motorMinPower = 75;
     this._motorEpoch = 0;
     this._activeMotorPorts = new Set();
+    this.logs = [];
+    this.writeMode = 'auto'; // 'auto' | 'response' | 'noresponse'
 
     this._onDisconnected = this._handleDisconnected.bind(this);
     this._onAttachedIO = this._handleAttachedIO.bind(this);
@@ -79,6 +92,14 @@ export class WeDoBLEHub {
     }
   }
 
+  /** Diagnostic log (ring buffer) shown in the in-app debug panel. kind: TX | RX | ERR | INFO */
+  log(kind, message) {
+    const entry = { at: Date.now(), kind, message };
+    this.logs.push(entry);
+    if (this.logs.length > MAX_LOG_ENTRIES) this.logs.shift();
+    this._emit('log', entry);
+  }
+
   async _enqueueGatt(fn) {
     return this.queue.enqueue(async () => {
       if (!this.connected) return null;
@@ -91,22 +112,44 @@ export class WeDoBLEHub {
     return this._enqueueGatt(() => char.readValue());
   }
 
+  /**
+   * Write a packet, choosing the fastest method the characteristic advertises
+   * (write-without-response first, like most clone hubs / Scratch Link), and falling back
+   * to the other methods on failure. Every attempt is logged for diagnostics.
+   */
   async _writeRaw(char, bytes) {
-    if (typeof char.writeValueWithResponse === 'function' && (!char.properties || char.properties.write !== false)) {
-      try {
-        await char.writeValueWithResponse(bytes);
-        return;
-      } catch {
-        // Fallback for wrappers (e.g. older Bluefy builds) that prefer writeValue
-      }
+    const props = char.properties || {};
+    const methods = [];
+    const preferResponse = this.writeMode === 'response';
+    const noResponseOk = typeof char.writeValueWithoutResponse === 'function' && props.writeWithoutResponse;
+    const responseOk = typeof char.writeValueWithResponse === 'function' && props.write !== false;
+    if (!preferResponse && noResponseOk) methods.push('writeValueWithoutResponse');
+    if (this.writeMode !== 'noresponse' || !noResponseOk) {
+      if (responseOk) methods.push('writeValueWithResponse');
+      if (typeof char.writeValue === 'function') methods.push('writeValue');
     }
-    if (typeof char.writeValue === 'function') {
-      await char.writeValue(bytes);
-    } else if (typeof char.writeValueWithoutResponse === 'function') {
-      await char.writeValueWithoutResponse(bytes);
-    } else {
+    if (preferResponse && noResponseOk) methods.push('writeValueWithoutResponse');
+    if (typeof char.writeValueWithoutResponse === 'function' && !methods.includes('writeValueWithoutResponse')) {
+      methods.push('writeValueWithoutResponse');
+    }
+    if (methods.length === 0) {
+      this.log('ERR', 'Characteristic does not support writing');
       throw new Error('Characteristic does not support writing');
     }
+
+    const hex = toHex(bytes);
+    let lastErr = null;
+    for (const method of methods) {
+      try {
+        await char[method](bytes);
+        this.log('TX', `${hex}  (${method})`);
+        return;
+      } catch (err) {
+        lastErr = err;
+        this.log('ERR', `${hex}  ${method} failed: ${err?.message || err}`);
+      }
+    }
+    throw lastErr;
   }
 
   async _writeChar(char, bytes) {
@@ -163,6 +206,7 @@ export class WeDoBLEHub {
 
     this.device = device;
     this.hubName = device.name || 'WeDo 2.0 Smart Hub';
+    this.log('INFO', `device: ${this.hubName}`);
     this.ports = { 1: null, 2: null };
     this.battery = null;
 
@@ -185,6 +229,14 @@ export class WeDoBLEHub {
     this.buttonChar = await hubService.getCharacteristic(WEDO_BUTTON_CHAR);
 
     this.connected = true;
+    await this._dumpServices(server);
+    this.log(
+      'INFO',
+      `output 0x1565 properties: ${JSON.stringify({
+        write: Boolean(this.outputCmdChar.properties?.write),
+        writeWithoutResponse: Boolean(this.outputCmdChar.properties?.writeWithoutResponse),
+      })}`,
+    );
 
     // 1. Optional Hub Name & Battery reads (strictly serialized via queue)
     try {
@@ -281,6 +333,7 @@ export class WeDoBLEHub {
   _handleAttachedIO(event) {
     const val = event?.target?.value;
     if (!val) return;
+    this.log('RX', `0x1527 attached I/O: ${toHex(val)}`);
     const info = decodeAttachedIO(val);
     if (info.port !== 1 && info.port !== 2) return;
 
@@ -333,6 +386,7 @@ export class WeDoBLEHub {
   _handleButton(event) {
     const dv = event?.target?.value;
     if (dv && dv.byteLength >= 1) {
+      this.log('RX', `0x1526 button: ${toHex(dv)}`);
       this._emit('button', dv.getUint8(0) === 1);
     }
   }
@@ -356,12 +410,22 @@ export class WeDoBLEHub {
     const detectedMotors = [1, 2].filter((p) => this.ports[p] === 'motor');
     if (detectedMotors.length > 0) return detectedMotors;
 
-    const safePorts = [1, 2].filter((p) => this.ports[p] !== 'distance' && this.ports[p] !== 'tilt');
-    return safePorts.length > 0 ? safePorts : [1];
+    // Clone hubs often never report Attached I/O. Assume the motor is on port 1 (the documented
+    // default) instead of broadcasting to both ports, unless port 1 is known to hold a sensor.
+    const port1Free = this.ports[1] !== 'distance' && this.ports[1] !== 'tilt';
+    if (port1Free) return [1];
+    const port2Free = this.ports[2] !== 'distance' && this.ports[2] !== 'tilt';
+    return port2Free ? [2] : [1];
   }
 
   setMotorInverted(inverted) {
     this.motorInverted = Boolean(inverted);
+  }
+
+  /** Lowest power byte (1..100) used for speed 1; speed 10 is always 100. Clone motors may stall below ~80. */
+  setMotorMinPower(value) {
+    this.motorMinPower = Math.min(100, Math.max(1, Math.round(Number(value) || 30)));
+    this.log('INFO', `motor min power: ${this.motorMinPower}`);
   }
 
   async setMotor(direction, speed, targetPort = 'auto') {
@@ -373,11 +437,18 @@ export class WeDoBLEHub {
     const ports = this._resolveMotorPorts(targetPort);
     for (const port of ports) {
       this._activeMotorPorts.add(port);
-      const packet = encodeMotorCommand(port, direction, speed, this.motorInverted);
-      await this._enqueueGatt(async () => {
-        if (epoch !== this._motorEpoch || !this.outputCmdChar) return;
-        await this._writeRaw(this.outputCmdChar, packet);
-      });
+      const packet = encodeMotorCommand(port, direction, speed, this.motorInverted, this.motorMinPower);
+      try {
+        await this._enqueueGatt(async () => {
+          if (epoch !== this._motorEpoch || !this.outputCmdChar) {
+            this.log('INFO', `skipped stale motor start: ${toHex(packet)}`);
+            return;
+          }
+          await this._writeRaw(this.outputCmdChar, packet);
+        });
+      } catch {
+        // already recorded in the diagnostic log by _writeRaw
+      }
     }
   }
 
@@ -391,11 +462,6 @@ export class WeDoBLEHub {
       return [2];
     }
     const set = new Set([...this._activeMotorPorts, ...this._resolveMotorPorts('auto')]);
-    for (const p of [1, 2]) {
-      if (this.ports[p] !== 'distance' && this.ports[p] !== 'tilt') {
-        set.add(p);
-      }
-    }
     this._activeMotorPorts.clear();
     return [...set];
   }
@@ -406,10 +472,51 @@ export class WeDoBLEHub {
     ++this._motorEpoch;
     const ports = this._resolveStopPorts(targetPort);
     for (const port of ports) {
-      await this._writeChar(this.outputCmdChar, encodeMotorBrakeCommand(port)).catch(() => {});
-      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
       await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
     }
+  }
+
+  setWriteMode(mode) {
+    this.writeMode = ['response', 'noresponse'].includes(mode) ? mode : 'auto';
+    this.log('INFO', `write mode: ${this.writeMode}`);
+  }
+
+  /** Diagnostic: dump every GATT service/characteristic the hub exposes. */
+  async _dumpServices(server) {
+    try {
+      if (typeof server.getPrimaryServices !== 'function') return;
+      const services = await server.getPrimaryServices();
+      for (const svc of services) {
+        let chars = [];
+        try {
+          chars = await svc.getCharacteristics();
+        } catch {
+          // ignore
+        }
+        const desc = chars
+          .map((c) => {
+            const p = c.properties || {};
+            const flags = ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate']
+              .filter((k) => p[k])
+              .join('+');
+            return `${c.uuid.slice(4, 8)}[${flags}]`;
+          })
+          .join(' ');
+        this.log('INFO', `service ${svc.uuid.slice(4, 8)}: ${desc}`);
+      }
+    } catch (err) {
+      this.log('INFO', `service dump skipped: ${err?.message || err}`);
+    }
+  }
+
+  /** Diagnostic: write an arbitrary packet to the output command characteristic (0x1565). */
+  async sendRaw(bytes) {
+    if (!this.connected || !this.outputCmdChar) {
+      this.log('ERR', 'sendRaw: not connected');
+      return;
+    }
+    ++this._motorEpoch;
+    await this._writeChar(this.outputCmdChar, Uint8Array.from(bytes)).catch(() => {});
   }
 
   async setLed(colorIndex) {
@@ -426,10 +533,8 @@ export class WeDoBLEHub {
     if (!this.connected) return;
     ++this._motorEpoch;
     this._activeMotorPorts.clear();
+    // Unconditionally stop both ports (even if misclassified as sensors) with a single clean 0x00 each
     for (const port of [1, 2]) {
-      if (this.ports[port] === 'distance' || this.ports[port] === 'tilt') continue;
-      await this._writeChar(this.outputCmdChar, encodeMotorBrakeCommand(port)).catch(() => {});
-      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
       await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
     }
     await this._writeChar(this.outputCmdChar, encodePiezoCommand(0, 0)).catch(() => {});

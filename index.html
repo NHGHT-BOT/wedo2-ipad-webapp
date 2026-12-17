@@ -298,9 +298,44 @@
           </div>
 
           <div class="port-chips">
-            <button type="button" id="port1-chip" class="port-chip" title="แตะเพื่อเปลี่ยนชนิดอุปกรณ์บนพอร์ต 1">พอร์ต 1: ⚙️ มอเตอร์</button>
-            <button type="button" id="port2-chip" class="port-chip" title="แตะเพื่อเปลี่ยนชนิดอุปกรณ์บนพอร์ต 2">พอร์ต 2: 📡 เซนเซอร์ระยะ</button>
+            <button type="button" id="port1-chip" class="port-chip" title="แตะเพื่อเปลี่ยนชนิดอุปกรณ์บนพอร์ต 1">พอร์ต 1: ⚙️ มอเตอร์ (จำลอง)</button>
+            <button type="button" id="port2-chip" class="port-chip" title="แตะเพื่อเปลี่ยนชนิดอุปกรณ์บนพอร์ต 2">พอร์ต 2: 📡 เซนเซอร์ระยะ (จำลอง)</button>
           </div>
+          <details id="debug-log-panel" class="debug-log-panel">
+            <summary>🛠 บันทึกการสื่อสารกับฮับ (สำหรับตรวจสอบปัญหา)</summary>
+            <div class="debug-log-actions">
+              <button type="button" id="btn-log-copy" class="audio-chip">📋 คัดลอก</button>
+              <button type="button" id="btn-log-clear" class="audio-chip">🗑 ล้าง</button>
+            </div>
+            <div class="debug-raw">
+              <label for="debug-write-mode">วิธีเขียนคำสั่ง:</label>
+              <select id="debug-write-mode">
+                <option value="auto">อัตโนมัติ (without response ก่อน)</option>
+                <option value="response">with response (เหมือน Scratch)</option>
+                <option value="noresponse">without response เท่านั้น</option>
+              </select>
+              <div>
+                <label for="debug-min-power">กำลังต่ำสุด (ความเร็ว 1): <strong id="debug-min-power-val">75</strong></label>
+                <input id="debug-min-power" type="range" min="30" max="100" step="1" value="75" />
+              </div>
+              <div>ทดลองส่งค่ากำลังมอเตอร์ (พอร์ต 1):</div>
+              <div class="debug-log-actions" id="debug-raw-presets">
+                <button type="button" class="audio-chip" data-raw="01 01 01 00">0 (00)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 7f">เบรก (7f)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 32">+50 (32)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 64">+100 (64)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 ce">−50 (ce)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 9c">−100 (9c)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 01">+1 (01)</button>
+                <button type="button" class="audio-chip" data-raw="01 01 01 ff">−1 (ff)</button>
+              </div>
+              <div class="debug-log-actions">
+                <input id="debug-raw-input" type="text" value="01 01 01 00" aria-label="แพ็กเก็ต hex" />
+                <button type="button" id="btn-raw-send" class="audio-chip">ส่ง</button>
+              </div>
+            </div>
+            <pre id="debug-log-output" class="debug-log-output">ยังไม่มีข้อมูล – เชื่อมต่อฮับแล้วลองกดปุ่มมอเตอร์</pre>
+          </details>
           <div id="port-hint-text" class="port-hint-text hidden">💡 หากเสียบสายไว้ก่อนเชื่อมต่อ ลองถอดเสียบใหม่ หรือแตะที่ปุ่มพอร์ตเพื่อระบุอุปกรณ์ได้ทันที</div>
         </div>
 

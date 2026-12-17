@@ -5,9 +5,11 @@
 import { WEDO_COLORS, WEDO_NOTES, WEDO_SOUND_EFFECTS, getColorByIndex } from './protocol.js';
 
 export class RemoteController {
-  constructor({ hub, onNotify = () => {} }) {
+  constructor({ hub, onNotify = () => {}, onStopProgram = null, onEmergencyStop = null }) {
     this.hub = hub;
     this.onNotify = onNotify;
+    this.onStopProgram = onStopProgram;
+    this.onEmergencyStop = onEmergencyStop;
 
     this.selectedPort = 'auto';
     this.selectedSpeed = 7;
@@ -138,8 +140,11 @@ export class RemoteController {
     this._bindMotorDirButton(this.els.btnCcw, 'ccw');
     this._bindMotorDirButton(this.els.btnCw, 'cw');
 
-    this.els.btnStop.addEventListener('click', () => {
-      this.hub.stopMotor(this.selectedPort);
+    this.els.btnStop.addEventListener('click', async () => {
+      if (this.onStopProgram) {
+        await this.onStopProgram();
+      }
+      await this.hub.stopMotor(this.selectedPort);
     });
 
     this.els.btnRecord?.addEventListener('click', async () => {
@@ -163,15 +168,22 @@ export class RemoteController {
     });
 
     this.els.btnEmergency.addEventListener('click', async () => {
-      await this.hub.stopAll();
-      this.onNotify('🛑 หยุดมอเตอร์และเสียงทั้งหมดแล้ว');
+      if (this.onEmergencyStop) {
+        await this.onEmergencyStop();
+      } else {
+        await this.hub.stopAll();
+      }
+      this.onNotify('🛑 หยุดมอเตอร์ โปรแกรม และเสียงทั้งหมดแล้ว');
     });
   }
 
   _bindMotorDirButton(btn, direction) {
+    let activePointerId = null;
+
     btn.addEventListener('pointerdown', (e) => {
       if (!this.holdMode) return;
       e.preventDefault();
+      activePointerId = e.pointerId;
       if (btn.setPointerCapture) {
         try {
           btn.setPointerCapture(e.pointerId);
@@ -182,13 +194,16 @@ export class RemoteController {
       this.hub.setMotor(direction, this.selectedSpeed, this.selectedPort);
     });
 
-    const releaseHold = () => {
+    const releaseHold = (e) => {
       if (!this.holdMode) return;
+      if (activePointerId === null || (e && e.pointerId !== undefined && e.pointerId !== activePointerId)) {
+        return;
+      }
+      activePointerId = null;
       this.hub.stopMotor(this.selectedPort);
     };
     btn.addEventListener('pointerup', releaseHold);
     btn.addEventListener('pointercancel', releaseHold);
-    btn.addEventListener('lostpointercapture', releaseHold);
 
     btn.addEventListener('click', () => {
       if (this.holdMode) return;

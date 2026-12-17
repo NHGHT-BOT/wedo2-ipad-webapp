@@ -132,6 +132,17 @@ export class DeviceSoundPlayer {
   stopAll() {
     this.stopTones();
     this._stopMotorHum();
+    if (this._recordTimer) {
+      clearTimeout(this._recordTimer);
+      this._recordTimer = null;
+    }
+    if (this._recorder && this._recorder.state === 'recording') {
+      try {
+        this._recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   /**
@@ -435,28 +446,23 @@ export class DeviceSoundPlayer {
 
   _stopMotorHum() {
     if (!this._motorOsc) return;
-    try {
-      const ctx = this.audioCtx;
-      if (ctx && this._motorGain) {
-        const now = ctx.currentTime;
-        this._motorGain.gain.cancelScheduledValues(now);
-        this._motorGain.gain.setTargetAtTime(0.0001, now, 0.03);
-      }
-      const oscRef = this._motorOsc;
-      setTimeout(() => {
-        try {
-          oscRef.stop();
-          oscRef.disconnect();
-        } catch {
-          // already stopped
-        }
-      }, 90);
-    } catch {
-      // ignore
-    }
+    const oscRef = this._motorOsc;
+    const gainRef = this._motorGain;
     this._motorOsc = null;
     this._motorFilter = null;
     this._motorGain = null;
+    try {
+      const ctx = this.audioCtx;
+      if (ctx && gainRef) {
+        const now = ctx.currentTime;
+        gainRef.gain.cancelScheduledValues(now);
+        gainRef.gain.setValueAtTime(0.0001, now);
+      }
+      oscRef.stop();
+      oscRef.disconnect();
+    } catch {
+      // already stopped
+    }
   }
 
   /**
@@ -533,7 +539,8 @@ export class DeviceSoundPlayer {
       };
 
       recorder.start();
-      setTimeout(() => {
+      this._recordTimer = setTimeout(() => {
+        this._recordTimer = null;
         if (recorder.state === 'recording') {
           recorder.stop();
         }

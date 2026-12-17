@@ -114,7 +114,7 @@ export const MOTOR_BRAKE_BYTE = 0x7f;
  * On the physical LEGO WeDo 2.0 Medium Motor axle, positive (+30..+100) turns CCW
  * and two's-complement negative (256 - power) turns CW.
  */
-export function speedToPowerByte(direction, speed, inverted = false) {
+export function speedToPowerByte(direction, speed, inverted = false, minPower = 30) {
   if (direction === 'brake') {
     return MOTOR_BRAKE_BYTE;
   }
@@ -122,7 +122,8 @@ export function speedToPowerByte(direction, speed, inverted = false) {
     return 0x00;
   }
   const clamped = clamp(Math.round(speed), 1, 10);
-  const power = Math.round(30 + ((clamped - 1) / 9) * 70);
+  const floor = clamp(Math.round(minPower), 1, 100);
+  const power = Math.round(floor + ((clamped - 1) / 9) * (100 - floor));
   const effectiveDir = inverted ? (direction === 'cw' ? 'ccw' : 'cw') : direction;
   if (effectiveDir === 'cw') {
     return (256 - power) & 0xff;
@@ -130,9 +131,9 @@ export function speedToPowerByte(direction, speed, inverted = false) {
   return power & 0xff;
 }
 
-export function encodeMotorCommand(port, direction, speed, inverted = false) {
+export function encodeMotorCommand(port, direction, speed, inverted = false, minPower = 30) {
   const p = clamp(Math.round(port), 1, 2);
-  return new Uint8Array([p, 0x01, 0x01, speedToPowerByte(direction, speed, inverted)]);
+  return new Uint8Array([p, 0x01, 0x01, speedToPowerByte(direction, speed, inverted, minPower)]);
 }
 
 export function encodeMotorBrakeCommand(port) {

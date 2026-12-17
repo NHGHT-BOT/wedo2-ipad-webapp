@@ -2175,3 +2175,9 @@ button:disabled {
     font-size: 0.86rem;
   }
 }
+
+/* Debug log panel */
+.debug-log-panel { margin-top: 10px; font-size: 13px; }
+.debug-log-panel summary { cursor: pointer; padding: 6px 0; }
+.debug-log-actions { display: flex; gap: 8px; margin: 6px 0; }
+.debug-log-output { max-height: 200px; overflow: auto; background: #111; color: #9fe; padding: 8px; border-radius: 8px; font: 12px/1.4 monospace; white-space: pre-wrap; word-break: break-all; margin: 0; }
