@@ -106,25 +106,38 @@ export function mapTiltCode(code) {
   return TILT_CODE_MAP[rounded] || 'flat';
 }
 
+export const MOTOR_BRAKE_BYTE = 0x7f;
+
 /**
- * Convert user-facing motor direction ('cw' | 'ccw' | 'stop') and speed (1..10)
- * into a WeDo 2.0 signed motor power byte (0x00, 30..100, or two's complement 156..226).
+ * Convert user-facing motor direction ('cw' | 'ccw' | 'stop' | 'brake') and speed (1..10)
+ * into a WeDo 2.0 signed motor power byte.
+ * On the physical LEGO WeDo 2.0 Medium Motor axle, positive (+30..+100) turns CCW
+ * and two's-complement negative (256 - power) turns CW.
  */
-export function speedToPowerByte(direction, speed) {
+export function speedToPowerByte(direction, speed, inverted = false) {
+  if (direction === 'brake') {
+    return MOTOR_BRAKE_BYTE;
+  }
   if (direction === 'stop' || Number(speed) <= 0) {
     return 0x00;
   }
   const clamped = clamp(Math.round(speed), 1, 10);
   const power = Math.round(30 + ((clamped - 1) / 9) * 70);
-  if (direction === 'ccw') {
+  const effectiveDir = inverted ? (direction === 'cw' ? 'ccw' : 'cw') : direction;
+  if (effectiveDir === 'cw') {
     return (256 - power) & 0xff;
   }
   return power & 0xff;
 }
 
-export function encodeMotorCommand(port, direction, speed) {
+export function encodeMotorCommand(port, direction, speed, inverted = false) {
   const p = clamp(Math.round(port), 1, 2);
-  return new Uint8Array([p, 0x01, 0x01, speedToPowerByte(direction, speed)]);
+  return new Uint8Array([p, 0x01, 0x01, speedToPowerByte(direction, speed, inverted)]);
+}
+
+export function encodeMotorBrakeCommand(port) {
+  const p = clamp(Math.round(port), 1, 2);
+  return new Uint8Array([p, 0x01, 0x01, MOTOR_BRAKE_BYTE]);
 }
 
 export function encodeLedModeConfig() {

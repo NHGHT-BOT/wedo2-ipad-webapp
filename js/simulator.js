@@ -96,6 +96,7 @@ export class HubController {
       muted: false,
       sfxEnabled: true,
       motorSoundEnabled: true,
+      motorInverted: false,
       hasCustomVoice: false,
       activeSoundLabel: null,
       lastTone: null,
@@ -292,8 +293,38 @@ export class HubController {
     }
   }
 
+  setMotorInverted(inverted) {
+    this.state.motorInverted = Boolean(inverted);
+    this.ble.setMotorInverted?.(this.state.motorInverted);
+    this._emitState();
+
+    // If motor is currently running on live BLE Hub, update its direction immediately
+    if (this.state.connected) {
+      for (const p of [1, 2]) {
+        const m = this.state.motors[p];
+        if (m.direction !== 'stop' && m.speed > 0) {
+          this.ble.setMotor(m.direction, m.speed, p).catch(() => {});
+        }
+      }
+    }
+  }
+
   async stopMotor(targetPort = 'auto') {
-    return this.setMotor('stop', 0, targetPort);
+    const ports =
+      targetPort === 1 || targetPort === '1'
+        ? [1]
+        : targetPort === 2 || targetPort === '2'
+          ? [2]
+          : [1, 2];
+    for (const p of ports) {
+      this.state.motors[p] = { direction: 'stop', speed: 0 };
+    }
+    this.simulator.updateMotorHum?.('stop', 0);
+    this._emitState();
+
+    if (this.state.connected) {
+      await this.ble.stopMotor(targetPort);
+    }
   }
 
   async setManualPortType(port, deviceType) {

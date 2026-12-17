@@ -170,7 +170,8 @@ export class ProgramEngine {
         }
 
         this.onActiveBlock(block.id);
-        await this._executeBlock(block, runtime, ac.signal);
+        const nextBlock = program[pc + 1] || null;
+        await this._executeBlock(block, runtime, ac.signal, nextBlock);
         pc++;
       }
     } catch (err) {
@@ -203,7 +204,7 @@ export class ProgramEngine {
     return this._runToken !== token || signal.aborted;
   }
 
-  async _executeBlock(block, runtime, signal) {
+  async _executeBlock(block, runtime, signal, nextBlock = null) {
     const p = block.params || {};
     switch (block.type) {
       case 'motor_power': {
@@ -212,7 +213,16 @@ export class ProgramEngine {
         if (power === 0) {
           await this.hub.stopMotor(p.port || 'auto');
         } else {
-          await this.hub.setMotor(runtime.lastDirection, power, p.port || 'auto');
+          // Lookahead: if immediately followed by a direction/duration/stop block,
+          // just store power so we never momentarily jerk the motor in the wrong direction!
+          const nextType = nextBlock?.type;
+          if (nextType === 'motor_cw') {
+            runtime.lastDirection = 'cw';
+          } else if (nextType === 'motor_ccw') {
+            runtime.lastDirection = 'ccw';
+          } else if (nextType !== 'motor_for' && nextType !== 'motor_stop') {
+            await this.hub.setMotor(runtime.lastDirection, power, p.port || 'auto');
+          }
         }
         await this._sleep(this.stepDelayMs, signal);
         break;

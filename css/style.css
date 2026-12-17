@@ -1686,6 +1686,24 @@ button:disabled {
   text-align: center;
 }
 
+.invert-motor-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.invert-motor-btn.active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
 .port-chips {
   display: flex;
   gap: 6px;

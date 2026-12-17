@@ -260,6 +260,21 @@ test('WeDoBLEHub serializes GATT setup, handles Bluefy post-startNotifications l
           w.bytes[3] === 0x22
       )
     );
+
+    // Test stopMotor sends active brake (0x7f) followed by double 0x00 stop and cancels stale queued motor starts
+    writes.length = 0;
+    const staleStart = hub.setMotor('cw', 10, 1);
+    const stopPromise = hub.stopMotor('auto');
+    await Promise.all([staleStart, stopPromise]);
+
+    const outputWrites = writes.filter((w) => w.uuid === WEDO_OUTPUT_COMMAND_CHAR);
+    const brakeIdx = outputWrites.findIndex((w) => w.bytes[0] === 1 && w.bytes[3] === 0x7f);
+    const zeroCount = outputWrites.filter((w) => w.bytes[0] === 1 && w.bytes[3] === 0x00).length;
+    assert.ok(brakeIdx >= 0, 'Expected active brake 0x7f packet on port 1');
+    assert.ok(zeroCount >= 2, `Expected at least 2 stop 0x00 packets on port 1, got ${zeroCount}`);
+    // Last packet for port 1 must be 0x00 (never restarted by staleStart)
+    const lastPort1 = outputWrites.filter((w) => w.bytes[0] === 1).at(-1);
+    assert.equal(lastPort1.bytes[3], 0x00);
   } finally {
     if (origNav) {
       Object.defineProperty(globalThis, 'navigator', origNav);

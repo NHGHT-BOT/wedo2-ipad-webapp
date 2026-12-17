@@ -20,6 +20,7 @@ import {
   encodeDistanceConfig,
   encodeLedCommand,
   encodeLedModeConfig,
+  encodeMotorBrakeCommand,
   encodeMotorCommand,
   encodePiezoCommand,
   encodeTiltConfig,
@@ -43,6 +44,9 @@ export class WeDoBLEHub {
     this.hubName = 'WeDo 2.0 Hub';
     this.battery = null;
     this.ports = { 1: null, 2: null };
+    this.motorInverted = false;
+    this._motorEpoch = 0;
+    this._activeMotorPorts = new Set();
 
     this._onDisconnected = this._handleDisconnected.bind(this);
     this._onAttachedIO = this._handleAttachedIO.bind(this);
@@ -87,19 +91,27 @@ export class WeDoBLEHub {
     return this._enqueueGatt(() => char.readValue());
   }
 
+  async _writeRaw(char, bytes) {
+    if (typeof char.writeValueWithResponse === 'function' && (!char.properties || char.properties.write !== false)) {
+      try {
+        await char.writeValueWithResponse(bytes);
+        return;
+      } catch {
+        // Fallback for wrappers (e.g. older Bluefy builds) that prefer writeValue
+      }
+    }
+    if (typeof char.writeValue === 'function') {
+      await char.writeValue(bytes);
+    } else if (typeof char.writeValueWithoutResponse === 'function') {
+      await char.writeValueWithoutResponse(bytes);
+    } else {
+      throw new Error('Characteristic does not support writing');
+    }
+  }
+
   async _writeChar(char, bytes) {
     if (!char || !this.connected) return;
-    return this._enqueueGatt(async () => {
-      if (typeof char.writeValue === 'function') {
-        await char.writeValue(bytes);
-      } else if (typeof char.writeValueWithResponse === 'function') {
-        await char.writeValueWithResponse(bytes);
-      } else if (typeof char.writeValueWithoutResponse === 'function') {
-        await char.writeValueWithoutResponse(bytes);
-      } else {
-        throw new Error('Characteristic does not support writing');
-      }
-    });
+    return this._enqueueGatt(() => this._writeRaw(char, bytes));
   }
 
   /**
@@ -255,6 +267,8 @@ export class WeDoBLEHub {
     this.buttonChar = null;
     this.batteryChar = null;
     this.ports = { 1: null, 2: null };
+    this._activeMotorPorts.clear();
+    this._motorEpoch++;
     if (this.device) {
       this.device.removeEventListener('gattserverdisconnected', this._onDisconnected);
       this.device = null;
@@ -346,16 +360,56 @@ export class WeDoBLEHub {
     return safePorts.length > 0 ? safePorts : [1];
   }
 
+  setMotorInverted(inverted) {
+    this.motorInverted = Boolean(inverted);
+  }
+
   async setMotor(direction, speed, targetPort = 'auto') {
     if (!this.connected) return;
+    if (direction === 'stop' || Number(speed) <= 0) {
+      return this.stopMotor(targetPort);
+    }
+    const epoch = ++this._motorEpoch;
     const ports = this._resolveMotorPorts(targetPort);
     for (const port of ports) {
-      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, direction, speed));
+      this._activeMotorPorts.add(port);
+      const packet = encodeMotorCommand(port, direction, speed, this.motorInverted);
+      await this._enqueueGatt(async () => {
+        if (epoch !== this._motorEpoch || !this.outputCmdChar) return;
+        await this._writeRaw(this.outputCmdChar, packet);
+      });
     }
   }
 
+  _resolveStopPorts(targetPort = 'auto') {
+    if (targetPort === 1 || targetPort === '1') {
+      this._activeMotorPorts.delete(1);
+      return [1];
+    }
+    if (targetPort === 2 || targetPort === '2') {
+      this._activeMotorPorts.delete(2);
+      return [2];
+    }
+    const set = new Set([...this._activeMotorPorts, ...this._resolveMotorPorts('auto')]);
+    for (const p of [1, 2]) {
+      if (this.ports[p] !== 'distance' && this.ports[p] !== 'tilt') {
+        set.add(p);
+      }
+    }
+    this._activeMotorPorts.clear();
+    return [...set];
+  }
+
   async stopMotor(targetPort = 'auto') {
-    return this.setMotor('stop', 0, targetPort);
+    if (!this.connected) return;
+    // Invalidate any queued motor start commands immediately
+    ++this._motorEpoch;
+    const ports = this._resolveStopPorts(targetPort);
+    for (const port of ports) {
+      await this._writeChar(this.outputCmdChar, encodeMotorBrakeCommand(port)).catch(() => {});
+      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
+      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
+    }
   }
 
   async setLed(colorIndex) {
@@ -370,8 +424,14 @@ export class WeDoBLEHub {
 
   async stopAll() {
     if (!this.connected) return;
-    await this._writeChar(this.outputCmdChar, encodeMotorCommand(1, 'stop', 0)).catch(() => {});
-    await this._writeChar(this.outputCmdChar, encodeMotorCommand(2, 'stop', 0)).catch(() => {});
+    ++this._motorEpoch;
+    this._activeMotorPorts.clear();
+    for (const port of [1, 2]) {
+      if (this.ports[port] === 'distance' || this.ports[port] === 'tilt') continue;
+      await this._writeChar(this.outputCmdChar, encodeMotorBrakeCommand(port)).catch(() => {});
+      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
+      await this._writeChar(this.outputCmdChar, encodeMotorCommand(port, 'stop', 0)).catch(() => {});
+    }
     await this._writeChar(this.outputCmdChar, encodePiezoCommand(0, 0)).catch(() => {});
   }
 }

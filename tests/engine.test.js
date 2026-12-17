@@ -183,6 +183,36 @@ test('ProgramEngine executes functional sound effect blocks on the controlling d
   assert.equal(hub.simulator.lastEffect.id, 'victory');
 });
 
+test('ProgramEngine motor_power lookahead prevents backwards cw jerk before motor_ccw, while standalone motor_power still spins', async () => {
+  const hub = new HubController();
+  const motorCalls = [];
+  const origSetMotor = hub.setMotor.bind(hub);
+  hub.setMotor = async (dir, speed, port) => {
+    motorCalls.push({ dir, speed });
+    return origSetMotor(dir, speed, port);
+  };
+
+  const engine = new ProgramEngine(hub, { stepDelayMs: 5, loopYieldMs: 5 });
+
+  // motor_power followed immediately by motor_ccw must NOT spin cw first
+  await engine.run([
+    { id: 'p1', type: 'motor_power', params: { power: 8 } },
+    { id: 'd1', type: 'motor_ccw', params: {} },
+    { id: 's1', type: 'motor_stop', params: {} },
+  ]);
+  assert.deepEqual(motorCalls, [{ dir: 'ccw', speed: 8 }]);
+
+  // Standalone motor_power followed by wait_time (Manual Page 8 Example 1) still starts motor
+  motorCalls.length = 0;
+  await engine.run([
+    { id: 'p2', type: 'motor_power', params: { power: 6 } },
+    { id: 'w2', type: 'wait_time', params: { seconds: 0.05 } },
+    { id: 's2', type: 'motor_stop', params: {} },
+  ]);
+  assert.deepEqual(motorCalls, [{ dir: 'cw', speed: 6 }]);
+  assert.equal(hub.getState().motors[1].direction, 'stop');
+});
+
 test('STARTER_LESSONS includes 4 valid Thai manual-based lessons', () => {
   assert.equal(STARTER_LESSONS.length, 4);
   for (const lesson of STARTER_LESSONS) {

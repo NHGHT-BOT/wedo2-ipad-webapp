@@ -188,6 +188,7 @@ export class RemoteController {
     };
     btn.addEventListener('pointerup', releaseHold);
     btn.addEventListener('pointercancel', releaseHold);
+    btn.addEventListener('lostpointercapture', releaseHold);
 
     btn.addEventListener('click', () => {
       if (this.holdMode) return;

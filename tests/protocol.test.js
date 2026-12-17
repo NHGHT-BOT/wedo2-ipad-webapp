@@ -12,27 +12,34 @@ import {
   encodeDistanceConfig,
   encodeLedCommand,
   encodeLedModeConfig,
+  encodeMotorBrakeCommand,
   encodeMotorCommand,
   encodePiezoCommand,
   encodeTiltConfig,
   speedToPowerByte,
 } from '../js/protocol.js';
 
-test('speedToPowerByte maps stop, cw, and ccw accurately', () => {
+test('speedToPowerByte maps stop, brake, cw (physical negative), ccw (physical positive), and inverted accurately', () => {
   assert.equal(speedToPowerByte('stop', 5), 0x00);
+  assert.equal(speedToPowerByte('brake', 5), 0x7f);
   assert.equal(speedToPowerByte('cw', 0), 0x00);
-  assert.equal(speedToPowerByte('cw', 1), 30);
-  assert.equal(speedToPowerByte('cw', 10), 100);
-  assert.equal(speedToPowerByte('cw', 99), 100);
-  // ccw uses two's complement signed byte
-  assert.equal(speedToPowerByte('ccw', 1), 256 - 30);
-  assert.equal(speedToPowerByte('ccw', 10), 256 - 100);
+  // Default physical WeDo 2.0 axle polarity: cw = two's complement negative, ccw = positive
+  assert.equal(speedToPowerByte('cw', 1), 256 - 30);
+  assert.equal(speedToPowerByte('cw', 10), 256 - 100);
+  assert.equal(speedToPowerByte('cw', 99), 256 - 100);
+  assert.equal(speedToPowerByte('ccw', 1), 30);
+  assert.equal(speedToPowerByte('ccw', 10), 100);
+  // Inverted polarity swaps cw and ccw
+  assert.equal(speedToPowerByte('cw', 10, true), 100);
+  assert.equal(speedToPowerByte('ccw', 10, true), 256 - 100);
 });
 
-test('encodeMotorCommand builds expected 4-byte WeDo 2.0 packet', () => {
-  assert.deepEqual([...encodeMotorCommand(1, 'cw', 10)], [0x01, 0x01, 0x01, 100]);
-  assert.deepEqual([...encodeMotorCommand(2, 'ccw', 10)], [0x02, 0x01, 0x01, 156]);
+test('encodeMotorCommand and encodeMotorBrakeCommand build expected 4-byte WeDo 2.0 packets', () => {
+  assert.deepEqual([...encodeMotorCommand(1, 'cw', 10)], [0x01, 0x01, 0x01, 156]);
+  assert.deepEqual([...encodeMotorCommand(2, 'ccw', 10)], [0x02, 0x01, 0x01, 100]);
+  assert.deepEqual([...encodeMotorCommand(1, 'cw', 10, true)], [0x01, 0x01, 0x01, 100]);
   assert.deepEqual([...encodeMotorCommand(1, 'stop', 5)], [0x01, 0x01, 0x01, 0x00]);
+  assert.deepEqual([...encodeMotorBrakeCommand(2)], [0x02, 0x01, 0x01, 0x7f]);
 });
 
 test('encodeLedModeConfig and encodeLedCommand encode LED index packets', () => {

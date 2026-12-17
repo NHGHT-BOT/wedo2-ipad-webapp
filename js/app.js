@@ -37,6 +37,7 @@ const els = {
   svgHubButton: document.getElementById('svg-hub-button'),
   gearSvg: document.getElementById('motor-gear-svg'),
   motorStatusText: document.getElementById('motor-status-text'),
+  btnInvertMotor: document.getElementById('btn-invert-motor'),
   port1Chip: document.getElementById('port1-chip'),
   port2Chip: document.getElementById('port2-chip'),
   portHintText: document.getElementById('port-hint-text'),
@@ -137,6 +138,27 @@ function setMode(mode) {
 
 els.tabRemote.addEventListener('click', () => setMode('remote'));
 els.tabCoding.addEventListener('click', () => setMode('coding'));
+
+// Restore saved motor polarity invert preference (if user mounted motor reversed)
+try {
+  if (localStorage.getItem('wedo2_motor_inverted') === '1') {
+    hub.setMotorInverted(true);
+  }
+} catch {
+  // Ignore storage errors
+}
+
+els.btnInvertMotor?.addEventListener('click', () => {
+  const next = !hub.getState().motorInverted;
+  hub.setMotorInverted(next);
+  try {
+    localStorage.setItem('wedo2_motor_inverted', next ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+  hub.playUiAction('snap');
+  showToast(next ? '⇄ สลับทิศทางการหมุนมอเตอร์แล้ว' : '⇄ ใช้ทิศทางมอเตอร์มาตรฐานแล้ว');
+});
 
 // Sound Mute Toggle
 els.btnMute.addEventListener('click', () => {
@@ -292,6 +314,12 @@ function renderHubPanel(state) {
     els.motorStatusText.textContent = `${dirLabel} (เร็ว ${activeMotor.speed})`;
   } else {
     els.motorStatusText.textContent = 'มอเตอร์: หยุดนิ่ง';
+  }
+
+  if (els.btnInvertMotor) {
+    els.btnInvertMotor.classList.toggle('active', state.motorInverted);
+    els.btnInvertMotor.setAttribute('aria-pressed', String(state.motorInverted));
+    els.btnInvertMotor.textContent = state.motorInverted ? '⇄ สลับทิศแล้ว' : '⇄ ทิศปกติ';
   }
 
   // Device Audio Status & Equalizer
