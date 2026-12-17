@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css" />
+  <link rel="stylesheet" href="./css/style.css?v=20261217b" />
 </head>
 <body>
   <div class="app-shell">
@@ -315,8 +315,8 @@
                 <option value="noresponse">without response เท่านั้น</option>
               </select>
               <div>
-                <label for="debug-min-power">กำลังต่ำสุด (ความเร็ว 1): <strong id="debug-min-power-val">75</strong></label>
-                <input id="debug-min-power" type="range" min="30" max="100" step="1" value="75" />
+                <label for="debug-min-power">กำลังต่ำสุด (ความเร็ว 1): <strong id="debug-min-power-val">100</strong></label>
+                <input id="debug-min-power" type="range" min="30" max="100" step="1" value="100" />
               </div>
               <div>ทดลองส่งค่ากำลังมอเตอร์ (พอร์ต 1):</div>
               <div class="debug-log-actions" id="debug-raw-presets">
@@ -490,6 +490,6 @@
   <!-- In-page Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/app.js?v=20261217b"></script>
 </body>
 </html>

@@ -55,7 +55,7 @@ export class WeDoBLEHub {
     this.battery = null;
     this.ports = { 1: null, 2: null };
     this.motorInverted = false;
-    this.motorMinPower = 75;
+    this.motorMinPower = 100;
     this._motorEpoch = 0;
     this._activeMotorPorts = new Set();
     this.logs = [];
